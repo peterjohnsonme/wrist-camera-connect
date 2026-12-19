@@ -94,19 +94,20 @@ WQVKit/                     Swift package
   Sources/WristCameraConnect/  the SwiftUI app
   Sources/wqv/              command-line tool (ports, ping, download, decode)
   Tests/                    Swift tests, including a simulated watch
-wqv1link.py                 the original Python downloader (pyserial)
-fake_watch.py               a simulated WQV-1 on a pseudo-terminal, for testing without the watch
-tests/                      Python end-to-end tests
+python/
+  wqv1link.py               the original Python downloader (pyserial)
+  fake_watch.py             a simulated WQV-1 on a pseudo-terminal, for testing without the watch
+  tests/                    Python end-to-end tests
 scripts/build-app.sh        builds the .app bundle
 ```
 
 ### Tests
 
 ```sh
-cd WQVKit && swift test          # Swift: protocol, sessions, decoding, and serial runs against fake_watch.py
+cd WQVKit && swift test          # Swift: protocol, sessions, decoding, and serial runs against python/fake_watch.py
 
 python3 -m venv .venv && .venv/bin/pip install pyserial pytest
-.venv/bin/pytest tests           # Python: end-to-end against the simulated watch
+.venv/bin/pytest python/tests    # Python: end-to-end against the simulated watch
 ```
 
 The simulated watch can drop, corrupt and echo replies, lose USB packets, go silent, or be unplugged

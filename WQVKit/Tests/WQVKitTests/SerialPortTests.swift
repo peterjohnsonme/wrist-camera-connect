@@ -8,7 +8,7 @@ enum PythonFake {
     static let projectRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     static let python = projectRoot.appendingPathComponent(".venv/bin/python")
-    static let script = projectRoot.appendingPathComponent("fake_watch.py")
+    static let script = projectRoot.appendingPathComponent("python/fake_watch.py")
     static var available: Bool {
         FileManager.default.isExecutableFile(atPath: python.path) && FileManager.default.fileExists(atPath: script.path)
     }
