@@ -80,6 +80,7 @@ final class Exchange {
     private var lastReceive = Date.distantPast
     private(set) var echoes = 0
     private(set) var fastRetries = 0
+    private(set) var timeouts = 0
 
     init(transport: WQVTransport, trace: TraceLog, options: SessionOptions, isCancelled: @escaping () -> Bool) {
         self.transport = transport
@@ -153,6 +154,7 @@ final class Exchange {
                 fastRetries += 1
             } else {
                 silent += 1
+                timeouts += 1
             }
         }
         throw SessionError.noReply(what: what, tries: attempt, checksumErrors: parser.checksumErrors)
@@ -173,6 +175,8 @@ public final class Session {
     public var checksumErrors: Int { exchange.parser.checksumErrors }
     public var echoes: Int { exchange.echoes }
     public var fastRetries: Int { exchange.fastRetries }
+    /// Waits that ran to the full timeout (no valid reply, and nothing to retry early).
+    public var timeouts: Int { exchange.timeouts }
 
     public init(transport: WQVTransport, trace: TraceLog, options: SessionOptions = SessionOptions(),
                 isCancelled: @escaping () -> Bool = { false }) {

@@ -23,6 +23,11 @@ final class AppModel {
     let library = Library(root: AppInfo.libraryRoot)
     let download = DownloadController()
     let photos = PhotosAdder()
+    /// Kept here, not in the window, so closing and reopening the window during a download
+    /// brings its progress sheet back.
+    var showDownload = false
+    /// Set by the main window; used to reopen it from the Dock or when quitting mid-download.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
 }
 
 // MARK: - Adapter
@@ -188,6 +193,8 @@ final class DownloadController {
     private(set) var arrived: [Photo] = []
     private(set) var cancelling = false
     @ObservationIgnored private let flag = CancelFlag()
+    /// Keeps the Mac awake and stops App Nap from slowing the download thread.
+    @ObservationIgnored private var activity: NSObjectProtocol?
 
     var isRunning: Bool {
         switch phase {
@@ -215,6 +222,9 @@ final class DownloadController {
         arrived = []
         progress = nil
         phase = .waiting(secondsLeft: Int(AppInfo.helloWait))
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleSystemSleepDisabled],
+            reason: "Downloading photos from the watch")
         let flag = self.flag
         let post: @Sendable (Update) -> Void = { [weak self] update in
             DispatchQueue.main.async {
@@ -258,7 +268,12 @@ final class DownloadController {
         case .failed(let m, let n, let folder): phase = .failed(message: m, saved: n, folder: folder)
         case .cancelled(let n, let folder): phase = .cancelled(saved: n, folder: folder)
         }
-        if u.isFinal { cancelling = false }
+        if u.isFinal {
+            cancelling = false
+            if let activity { ProcessInfo.processInfo.endActivity(activity) }
+            activity = nil
+            if !NSApplication.shared.isActive { NSApplication.shared.requestUserAttention(.informationalRequest) }
+        }
     }
 
     /// The whole download, blocking. Runs on a background thread. Read-only toward the
