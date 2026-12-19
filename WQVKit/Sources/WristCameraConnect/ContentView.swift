@@ -10,9 +10,9 @@ enum SidebarItem: Hashable {
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @State private var sidebar: SidebarItem? = .all
     @State private var selection: LibraryPhoto.ID?
-    @State private var showDownload = false
     @State private var showInspector = true
     @AppStorage("thumbnailSize") private var thumbnailSize = 168.0
 
@@ -28,7 +28,7 @@ struct ContentView: View {
             Sidebar(selection: $sidebar)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
-            Gallery(photos: photos, selection: $selection, size: thumbnailSize, onDownload: { showDownload = true })
+            Gallery(photos: photos, selection: $selection, size: thumbnailSize, onDownload: { model.showDownload = true })
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !photos.isEmpty {
                         HStack {
@@ -55,7 +55,7 @@ struct ContentView: View {
             ToolbarItem(placement: .navigation) { AdapterBadge() }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
-                    showDownload = true
+                    model.showDownload = true
                 } label: {
                     Label("Download from Watch", systemImage: "applewatch.radiowaves.left.and.right")
                         .labelStyle(.titleAndIcon)
@@ -71,12 +71,17 @@ struct ContentView: View {
                 .help("Show or hide photo info")
             }
         }
-        .sheet(isPresented: $showDownload) {
+        .sheet(isPresented: Bindable(model).showDownload) {
             DownloadSheet { folder in
                 if let folder { sidebar = .run(folder.lastPathComponent) }
             }
         }
         .onChange(of: sidebar) { selection = nil }
+        .onAppear { model.openMainWindow = { [openWindow] in openWindow(id: "main") } }
+        // Pick up anything changed in Finder while the app was in the background.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.library.reload()
+        }
         .overlay(alignment: .bottom) {
             if let message = model.photos.message {
                 Text(message)

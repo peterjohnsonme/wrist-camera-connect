@@ -119,11 +119,13 @@ func download(_ watch: FakeWatch, _ options: SessionOptions = fastOptions(), exp
         // The real fault behind a USB dock: 2 of 3 replies damaged. With only 1 s timeouts this
         // took ~1 packet/s and failed; with immediate retries it must be quick.
         let w = FakeWatch(records: FakeWatch.photos(1), options: .init(latency: 0.02, corruptEvery: 3, usbLossEvery: 2))
-        let start = Date()
         let (r, s) = try download(w, SessionOptions())
         #expect(r.records == w.payload)
         #expect(s.fastRetries > 20)
-        #expect(Date().timeIntervalSince(start) < 15)
+        print("damaged-reply test: \(s.fastRetries) fast retries, \(s.timeouts) full timeouts")
+        // Counted rather than timed, so a slow machine can't fail it: damaged replies must
+        // be retried early, not after a full timeout.
+        #expect(s.timeouts <= 2)
     }
 
     @Test func echoIsNotMistakenForDamage() throws {
