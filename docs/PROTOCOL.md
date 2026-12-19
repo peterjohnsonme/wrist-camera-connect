@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 1.0 |
+| **Version** | 1.1 |
 | **Date** | 2026-12-19 |
 | **Status** | Informational. Community documentation, not endorsed by or affiliated with Casio. |
 | **Applies to** | Casio WQV-1 wrist camera (2000), downloading photos to a computer |
@@ -17,6 +17,8 @@ behaviour was verified on a real watch, and gives a complete annotated trace and
 can be implemented in any language.
 
 ## Table of contents
+
+- [Quick reference](#quick-reference)
 
 1. [Introduction](#1-introduction)
 2. [Physical layer](#2-physical-layer)
@@ -35,6 +37,55 @@ Appendices: [A. Annotated session trace](#appendix-a-annotated-session-trace) ·
 [C. Reference implementation](#appendix-c-reference-implementation) ·
 [D. Document history](#appendix-d-document-history)
 
+## Quick reference
+
+The whole download on one page. The numbered sections give the detail, error handling and
+evidence.
+
+**Link:** 115200 bit/s, 8 data bits, no parity, 1 stop bit, no flow control. Turn DTR and RTS on:
+they power the adapter. Connect the USB cable directly, not through a hub.
+
+**Frame:**
+
+```
+C0 | addr | ctrl | data ... | sum-hi | sum-lo | C1        sum = (addr + ctrl + data) mod 65536
+```
+
+Between `C0` and `C1`, the bytes `C0`, `C1` and `7D` are sent as `7D` followed by the byte XOR `20`.
+
+**Exchange** (the watch's address is `02` after connecting):
+
+| Step | Host sends | Watch replies | Notes |
+|---|---|---|---|
+| Hello | `FF B3` | `FF A3` *clock(4)* | Repeat every 200 ms until the watch, in IR → COM → PC, answers. |
+| Connect | `FF 93` *clock(4)* `02` | `02 63` | Echo the clock. Ignore repeated `63`s. |
+| Ready | `02 11` | `02 01` | |
+| Request | `02 10 01` | `02 21` | Every photo. |
+| Header | `02 11` | `02 20 07 FA` *size(2) count(1)* | Size is 7229 (`1C 3D`). |
+| Start | `02 32 06` | `02 41` | |
+| Data | `02` *poll(i)* | `02` *reply(i)* `05` *data(128)* | For *i* = 0, 1, 2 ... until *count* × *size* bytes. |
+| End | `02` *close(n)* `06` | `02 x1` | *n* = packets received. Any reply whose low four bits are `1`. |
+| Disconnect | `02 53` | `02 63` | |
+
+```
+poll(i)  = (((i + 1) mod 8) << 5) | 0x11       31 51 71 91 B1 D1 F1 11, repeating
+reply(i) = 0x40 | (((i + 1) mod 8) << 1)       42 44 46 48 4A 4C 4E 40, repeating
+close(n) = (((n + 1) mod 8) << 5) | 0x14
+```
+
+If a reply is missing or its checksum is wrong, send the same frame again (after 500 ms for
+control frames, 1 s for data polls).
+
+**Record** (7229 bytes per photo, in order):
+
+| Offset | Size | Contents |
+|---|---|---|
+| 0 | 24 | Name, ASCII, space-padded (usually blank) |
+| 24 | 5 | Year − 2000, month, day, hour, minute (local time) |
+| 29 | 7200 | 120 × 120 pixels, 4 bits each, rows top to bottom. Low four bits = left pixel. 0 = white, 15 = black. |
+
+**Never send** anything else, in particular the upload request `10 04`: it changes the watch.
+
 ## 1. Introduction
 
 ### 1.1 Scope
@@ -46,14 +97,7 @@ other operation that changes or deletes data on the watch are out of scope.
 A host implementing this document MUST NOT send any control byte or request that is not defined in
 [Section 5](#5-messages).
 
-### 1.2 Requirements language
-
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT",
-"RECOMMENDED", "NOT RECOMMENDED", "MAY" and "OPTIONAL" in this document are to be interpreted as
-described in BCP 14 [[RFC2119](#ref-rfc2119)] [[RFC8174](#ref-rfc8174)] when, and only when, they
-appear in all capitals, as shown here.
-
-### 1.3 Terminology
+### 1.2 Terminology
 
 | Term | Meaning |
 |---|---|
@@ -66,7 +110,7 @@ appear in all capitals, as shown here.
 | **Packet** | A watch frame carrying up to 128 bytes of photo data. |
 | **Record** | The 7229 bytes describing one photo ([Section 8](#8-photo-record-format)). |
 
-### 1.4 Notation
+### 1.3 Notation
 
 - Bytes are written as two hexadecimal digits, for example `C0`. Byte sequences are written in
   transmission order, separated by spaces.
@@ -74,8 +118,10 @@ appear in all capitals, as shown here.
 - Bits are numbered 7 (most significant) to 0 (least significant).
 - `<<` is a left shift, `|` is bitwise OR, `&` is bitwise AND, `^` is bitwise XOR, and `mod` is the
   remainder after division.
+- MUST marks a requirement for working with the watch, SHOULD a strong recommendation, and MAY an
+  option.
 
-### 1.5 Provenance of statements
+### 1.4 Provenance of statements
 
 Each behaviour is marked with one of:
 
@@ -421,7 +467,7 @@ grey = 255 − 17 × value
 
 ### 9.2 Adapters
 
-Only the combination in [Section 1.5](#15-provenance-of-statements) has been verified. Other serial
+Only the combination in [Section 1.4](#14-provenance-of-statements) has been verified. Other serial
 infrared adapters that pass SIR at 115200 bit/s are expected to work. USB IrDA dongles that do not
 appear as a serial port, such as the Casio PAD-5, require a different driver and are not covered.
 
@@ -441,12 +487,6 @@ appear as a serial port, such as the Casio PAD-5, require a different driver and
   values.
 
 ## 11. References
-
-<a id="ref-rfc2119"></a>**[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement
-Levels", BCP 14, RFC 2119, March 1997. <https://www.rfc-editor.org/rfc/rfc2119>
-
-<a id="ref-rfc8174"></a>**[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key
-Words", BCP 14, RFC 8174, May 2017. <https://www.rfc-editor.org/rfc/rfc8174>
 
 <a id="ref-groeber"></a>**[GROEBER]** Gröber, M., "Casio WQV-1 protocol".
 <https://www.mgroeber.de/wqvprot.html>
@@ -569,4 +609,5 @@ or the `wqv` command-line tool saves a `session.log` in the format of Appendix A
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.1 | 2026-12-19 | Added the quick reference; removed the requirements-language section. |
 | 1.0 | 2026-12-19 | First version, based on [[GROEBER](#ref-groeber)] and [[OWL](#ref-owl)] and checked against a real WQV-1. |
