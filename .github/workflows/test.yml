@@ -1,0 +1,23 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Build the app and command-line tool
+        working-directory: WQVKit
+        run: swift build --product WristCameraConnect && swift build --product wqv
+      - name: Run tests
+        working-directory: WQVKit
+        run: swift test

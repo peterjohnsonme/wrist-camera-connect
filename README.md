@@ -1,5 +1,7 @@
 # Wrist Camera Connect
 
+[![Tests](https://github.com/peterjohnsonme/wrist-camera-connect/actions/workflows/test.yml/badge.svg)](https://github.com/peterjohnsonme/wrist-camera-connect/actions/workflows/test.yml)
+
 **Get the photos off your Casio WQV-1 wrist camera, on a modern Mac.**
 
 The WQV-1 (2000) takes 120 × 120 photos in 16 shades of grey and sends them over infrared. Casio's
