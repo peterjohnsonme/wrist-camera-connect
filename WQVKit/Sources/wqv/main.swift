@@ -2,8 +2,10 @@
 //
 //   wqv ports
 //   wqv ping     -p PORT [--wait SECONDS] [-v]
-//   wqv download -p PORT [--wait SECONDS] [--out DIR] [--expect N] [-v]
-//   wqv decode   FILE   [--out DIR]
+//   wqv download -p PORT [--wait SECONDS] [--out DIR] [--expect N] [--scale N] [-v]
+//   wqv decode   FILE   [--out DIR] [--scale N]
+//
+// PNGs are 10x (1200 x 1200) by default, like the app; --scale 1 gives the original 120 x 120.
 //
 // Read-only toward the watch. Never overwrites a download.
 
@@ -27,6 +29,7 @@ struct Args {
     var expect: Int?
     var verbose = false
     var file: String?
+    var scale = 10
 
     init(_ argv: [String]) {
         var it = argv.makeIterator()
@@ -37,6 +40,9 @@ struct Args {
             case "--wait": wait = it.next().flatMap(Double.init)
             case "--out": out = it.next()
             case "--expect": expect = it.next().flatMap(Int.init)
+            case "--scale":
+                guard let n = it.next().flatMap(Int.init), (1...20).contains(n) else { fail("--scale takes 1 to 20") }
+                scale = n
             case "-v", "--verbose": verbose = true
             default: if a.hasPrefix("-") { fail("unknown option \(a)") } else { file = a }
             }
@@ -123,7 +129,7 @@ case "download":
         port.close()
         try DownloadStore.writeNew(Data(result.records), named: "dump.bin", in: folder)
         if !result.trailing.isEmpty { try DownloadStore.writeNew(Data(result.trailing), named: "extra.bin", in: folder) }
-        let saved = try DownloadStore.savePhotos(Photo.decode(records: result.records), in: folder)
+        let saved = try DownloadStore.savePhotos(Photo.decode(records: result.records), in: folder, scale: args.scale)
         print("saved \(saved.count) photo(s) to \(folder.path)")
         if session.fastRetries > 0 { err("\(session.fastRetries) damaged repl(ies) were retried") }
     } catch {
@@ -133,7 +139,7 @@ case "download":
         if !session.received.isEmpty {
             do {
                 try DownloadStore.writeNew(Data(session.received), named: "partial.bin", in: folder)
-                let saved = try DownloadStore.savePhotos(Photo.decode(records: session.received), in: folder)
+                let saved = try DownloadStore.savePhotos(Photo.decode(records: session.received), in: folder, scale: args.scale)
                 session.trace.note("kept \(session.received.count) bytes in partial.bin")
                 err("kept \(session.received.count) bytes in partial.bin; \(saved.count) whole photo(s) saved to \(folder.path)")
             } catch {
@@ -149,7 +155,7 @@ case "decode":
     let out = URL(fileURLWithPath: args.out ?? (URL(fileURLWithPath: file).deletingLastPathComponent().appendingPathComponent("decoded").path))
     do {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        _ = try DownloadStore.savePhotos(photos, in: out)
+        _ = try DownloadStore.savePhotos(photos, in: out, scale: args.scale)
     } catch { fail("\(error)") }
     print("decoded \(photos.count) photo(s) into \(out.path)")
     let local = DateFormatter()
@@ -162,8 +168,8 @@ default:
     print("""
     usage: wqv ports
            wqv ping     -p PORT [--wait SECONDS] [-v]
-           wqv download -p PORT [--wait SECONDS] [--out DIR] [--expect N] [-v]
-           wqv decode   FILE [--out DIR]
+           wqv download -p PORT [--wait SECONDS] [--out DIR] [--expect N] [--scale N] [-v]
+           wqv decode   FILE [--out DIR] [--scale N]
     """)
     exit(args.command.isEmpty ? 0 : 1)
 }

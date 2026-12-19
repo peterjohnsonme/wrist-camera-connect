@@ -93,25 +93,23 @@ WQVKit/                     Swift package
   Sources/WQVKit/           protocol, serial port, adapter detection, photo decoding
   Sources/WristCameraConnect/  the SwiftUI app
   Sources/wqv/              command-line tool (ports, ping, download, decode)
-  Tests/                    Swift tests, including a simulated watch
-python/
-  wqv1link.py               the original Python downloader (pyserial)
-  fake_watch.py             a simulated WQV-1 on a pseudo-terminal, for testing without the watch
-  tests/                    Python end-to-end tests
+  Tests/                    tests, including a simulated watch
+docs/PROTOCOL.md            the WQV-1 protocol, with real byte examples
+docs/examples/              a real photo record and the image it decodes to
 scripts/build-app.sh        builds the .app bundle
 ```
 
 ### Tests
 
 ```sh
-cd WQVKit && swift test          # Swift: protocol, sessions, decoding, and serial runs against python/fake_watch.py
-
-python3 -m venv .venv && .venv/bin/pip install pyserial pytest
-.venv/bin/pytest python/tests    # Python: end-to-end against the simulated watch
+cd WQVKit && swift test
 ```
 
-The simulated watch can drop, corrupt and echo replies, lose USB packets, go silent, or be unplugged
-mid-transfer. The tests check that the downloader recovers, or keeps every photo that arrived.
+The tests run against a simulated watch, both in memory and on a pseudo-terminal, which uses the
+same serial port code as a real USB adapter. The simulated watch can drop, corrupt and echo
+replies, lose USB packets, go silent, or be unplugged mid-transfer. The tests check that the
+downloader recovers, or keeps every photo that arrived. They also decode the real photo record in
+`docs/examples/`. Nothing else needs to be installed.
 
 ### Command line
 
@@ -120,6 +118,8 @@ WQVKit/.build/debug/wqv ports                      # list adapters, with chip an
 WQVKit/.build/debug/wqv download -p /dev/cu.usbserial-XXXX
 WQVKit/.build/debug/wqv decode path/to/dump.bin    # turn a raw dump into PNGs
 ```
+
+PNGs are 1200 × 1200, like the app's; add `--scale 1` for the original 120 × 120.
 
 ## How it works
 
@@ -136,6 +136,11 @@ ordinary serial data, and a USB serial cable carries it to the Mac. The app does
 
 Each photo record is a 24-byte name, five date bytes (year, month, day, hour, minute), and 7200 bytes
 of pixels, two per byte, with the low nibble on the left.
+
+**Writing your own downloader?** [docs/PROTOCOL.md](docs/PROTOCOL.md) documents every step in a
+language-neutral way, with the bytes from a real download, a real photo to test your decoder
+against, and the places where the original notes were wrong. The first version of this project was
+a Python script; it is in the git history if you want it.
 
 ## Credits
 

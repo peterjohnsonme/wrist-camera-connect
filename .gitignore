@@ -2,16 +2,12 @@
 wqv-photos/
 wqv-logs/
 *.bin
+!docs/examples/*.bin
 
 # Build output
 dist/
 WQVKit/.build/
 WQVKit/.swiftpm/
-
-# Python
-.venv/
-__pycache__/
-.pytest_cache/
 
 # macOS
 .DS_Store

@@ -1,85 +1,157 @@
+import CryptoKit
+import Darwin
 import Foundation
 import Testing
 @testable import WQVKit
 
-/// The real SerialPort class against fake_watch.py (the Python simulator) over a pty: the
-/// same path as a USB adapter, minus the hardware. Skipped if the project's venv is missing.
-enum PythonFake {
-    static let projectRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    static let python = projectRoot.appendingPathComponent(".venv/bin/python")
-    static let script = projectRoot.appendingPathComponent("python/fake_watch.py")
-    static var available: Bool {
-        FileManager.default.isExecutableFile(atPath: python.path) && FileManager.default.fileExists(atPath: script.path)
+/// Puts a FakeWatch on the far side of a pseudo-terminal, so the real SerialPort class is
+/// tested on the same path a USB serial adapter takes: open, termios, poll, read, write,
+/// tcdrain and hang-up. One background thread owns the watch.
+final class PtyWatch: @unchecked Sendable {
+    let watch: FakeWatch
+    let path: String
+    private var master: Int32
+    private let slave: Int32
+    private let lock = NSLock()
+    private var running = true
+    private let finished = DispatchSemaphore(value: 0)
+
+    init(_ watch: FakeWatch) throws {
+        self.watch = watch
+        var m: Int32 = -1, s: Int32 = -1
+        guard openpty(&m, &s, nil, nil, nil) == 0, let name = ttyname(s) else {
+            throw TransportError.openFailed(path: "pty", errno: errno)
+        }
+        var t = termios()
+        tcgetattr(s, &t)
+        cfmakeraw(&t)
+        tcsetattr(s, TCSANOW, &t)
+        master = m
+        slave = s          // held open until stop(), so the master never sees a premature hang-up
+        path = String(cString: name)
+        Thread.detachNewThread { [self] in pump() }
     }
 
-    /// Starts the simulator and returns it with the pty path it prints.
-    static func start(_ args: [String]) throws -> (Process, String) {
-        let p = Process()
-        p.executableURL = python
-        p.arguments = ["-u", script.path] + args
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        try p.run()
-        var text = ""
-        let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline {
-            let d = out.fileHandleForReading.availableData
-            text += String(decoding: d, as: UTF8.self)
-            if let r = text.range(of: #"/dev/ttys\d+"#, options: .regularExpression) { return (p, String(text[r])) }
+    private var isRunning: Bool { lock.withLock { running } }
+
+    private func pump() {
+        defer { finished.signal() }
+        var buf = [UInt8](repeating: 0, count: 4096)
+        while isRunning {
+            var pfd = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
+            if poll(&pfd, 1, 2) > 0, pfd.revents & Int16(POLLIN) != 0 {
+                let n = read(master, &buf, buf.count)
+                if n > 0 {
+                    do { try watch.write(Array(buf[0..<n])) } catch { return hangUp() }
+                }
+            }
+            do {
+                while true {
+                    let out = try watch.read(timeout: 0)
+                    if out.isEmpty { break }
+                    var sent = 0
+                    while sent < out.count {
+                        let w = out[sent...].withUnsafeBytes { write(master, $0.baseAddress, $0.count) }
+                        if w <= 0 { break }
+                        sent += w
+                    }
+                }
+            } catch {
+                return hangUp()      // the watch was "unplugged": the port sees a hang-up
+            }
         }
-        p.terminate()
-        throw TransportError.openFailed(path: "fake_watch.py", errno: ETIMEDOUT)
+    }
+
+    private func hangUp() {
+        lock.withLock {
+            close(master)
+            master = -1
+        }
+    }
+
+    func stop() {
+        lock.withLock { running = false }
+        finished.wait()
+        lock.withLock { if master >= 0 { close(master) } }
+        close(slave)
     }
 }
 
-@Suite(.serialized, .enabled(if: PythonFake.available, "needs ../.venv and fake_watch.py"))
+@Suite(.serialized)
 struct SerialPortTests {
-    func run(_ args: [String], photos: Int, options: SessionOptions = fastOptions()) throws -> (DownloadResult, Session) {
-        let (proc, path) = try PythonFake.start(["--photos", "\(photos)"] + args)
-        defer { proc.terminate(); proc.waitUntilExit() }
-        let port = try SerialPort(path: path, settle: 0)
+    func records(_ n: Int) -> [[UInt8]] {
+        (0..<n).map { FakeWatch.record(index: $0 + 1, name: "PHOTO \($0 + 1)", date: [1, 2, UInt8(3 + $0), 14, UInt8(30 + $0)]) }
+    }
+
+    func run(_ options: FakeWatch.Options = .init(), photos: Int,
+             session: SessionOptions = fastOptions()) throws -> (DownloadResult, Session) {
+        let pty = try PtyWatch(FakeWatch(records: records(photos), options: options))
+        defer { pty.stop() }
+        let port = try SerialPort(path: pty.path, settle: 0)
         defer { port.close() }
-        let s = Session(transport: port, trace: try TraceLog(), options: options)
+        let s = Session(transport: port, trace: try TraceLog(), options: session)
         try s.connect()
         return (try s.downloadAll(), s)
     }
 
-    /// fake_watch.py's photos, rebuilt here to check the bytes (same make_record pattern).
-    func expected(_ n: Int) -> [UInt8] {
-        (0..<n).flatMap { FakeWatch.record(index: $0 + 1, name: "PHOTO \($0 + 1)", date: [1, 2, UInt8(3 + $0), 14, UInt8(30 + $0)]) }
-    }
-
     @Test func downloadOverAPty() throws {
-        let (r, _) = try run([], photos: 2)
-        #expect(r.records == expected(2))
+        let (r, _) = try run(photos: 2)
+        #expect(r.records == records(2).flatMap { $0 })
         let photos = Photo.decode(records: r.records)
         #expect(photos.map(\.fileName) == ["001 20010203-1430 PHOTO 1.png", "002 20010204-1431 PHOTO 2.png"])
     }
 
     @Test func realTimeoutsWithEchoRepeatsAndDrops() throws {
-        // Two processes, real timeouts, ~realistic latency: what the Python tool was checked with.
-        let (r, s) = try run(["--latency", "0.05", "--ua-repeats", "3", "--drop-every", "15", "--echo"], photos: 1,
-                             options: SessionOptions())
-        #expect(r.records == expected(1))
+        // Real timeouts and roughly real latency.
+        var o = FakeWatch.Options()
+        o.latency = 0.05
+        o.uaRepeats = 3
+        o.dropEvery = 15
+        o.echo = true
+        let (r, s) = try run(o, photos: 1, session: SessionOptions())
+        #expect(r.records == records(1).flatMap { $0 })
         #expect(s.echoes > 0)
     }
 
     @Test func lostUSBPacketsOverAPty() throws {
-        let (r, s) = try run(["--usb-loss-every", "3"], photos: 1, options: SessionOptions())
-        #expect(r.records == expected(1))
+        var o = FakeWatch.Options()
+        o.usbLossEvery = 3
+        let (r, s) = try run(o, photos: 1, session: SessionOptions())
+        #expect(r.records == records(1).flatMap { $0 })
         #expect(s.fastRetries > 5)
     }
 
     @Test func unplugMidTransferIsReportedAndDataKept() throws {
-        let (proc, path) = try PythonFake.start(["--photos", "3", "--hangup-after-packets", "130"])
-        defer { proc.terminate(); proc.waitUntilExit() }
-        let port = try SerialPort(path: path, settle: 0)
+        var o = FakeWatch.Options()
+        o.unplugAfterPackets = 130
+        let pty = try PtyWatch(FakeWatch(records: records(3), options: o))
+        defer { pty.stop() }
+        let port = try SerialPort(path: pty.path, settle: 0)
         defer { port.close() }
         let s = Session(transport: port, trace: try TraceLog(), options: fastOptions())
         try s.connect()
         #expect(throws: TransportError.disconnected) { try s.downloadAll() }
-        #expect(s.received == Array(expected(3).prefix(130 * 128)))
+        #expect(s.received == Array(records(3).flatMap { $0 }.prefix(130 * 128)))
+    }
+}
+
+/// A real record from a real WQV-1 (docs/examples/atv-record.bin), as walked through in docs/PROTOCOL.md.
+@Suite struct RealRecordTests {
+    static let file = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("docs/examples/atv-record.bin")
+
+    @Test func decodesTheATVExample() throws {
+        let data = try #require(FileManager.default.contents(atPath: Self.file.path))
+        #expect(data.count == WQV.recordSize)
+        let photo = try #require(Photo.decode(records: [UInt8](data)).first)
+        #expect(photo.name == "")
+        #expect(photo.dateBytes == [0x1A, 0x0C, 0x13, 0x00, 0x00])
+        #expect(photo.dateComponents == DateComponents(year: 2026, month: 12, day: 19, hour: 0, minute: 0))
+        let grey = photo.grey()
+        // First pixel bytes EE EE DD DE: low nibble first, 0 = white, so E -> 17 and D -> 34.
+        #expect(Array(grey.prefix(8)) == [17, 17, 17, 17, 34, 34, 17, 34])
+        let hash = SHA256.hash(data: Data(grey)).map { String(format: "%02x", $0) }.joined()
+        #expect(hash == "feef2f142d6a37131f9e99791d3c19be56f2774d9f05629102cab4dea2c0675c")
     }
 }

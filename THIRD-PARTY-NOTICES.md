@@ -15,8 +15,8 @@
 
 Josh verified the protocol on a real WQV-1 and corrected Gröber's notes on three points:
 data comes in 128-byte packets, the date is hour then minute, and the low nibble of each
-pixel byte is the left pixel. `python/wqv1link.py` follows those corrections and his session
-logic, and `python/fake_watch.py` is modelled on his `FakeWatchTransport.cs`. His licence:
+pixel byte is the left pixel. This project's protocol code follows those corrections and
+his session logic, and its simulated watch is modelled on his `FakeWatchTransport.cs`. His licence:
 
 ```
 MIT License
@@ -58,15 +58,10 @@ No code from these projects is included. Their documentation informed our hardwa
 
 ## This project
 
-`python/wqv1link.py` and `WQVKit/` (the Swift library behind the Mac app) were tested against a real
-WQV-1 with Casio's PAD-2 serial IR adapter and an FTDI USB-to-RS-232 cable on macOS. Their
+`WQVKit/` (the Swift library behind the Mac app) was tested against a real
+WQV-1 with Casio's PAD-2 serial IR adapter and an FTDI USB-to-RS-232 cable on macOS. Its
 downloads were byte-for-byte identical to Open WQV Link's from the same watch. WQVKit uses only
 Apple's frameworks (Foundation, IOKit, ImageIO, Photos).
-
-## Libraries
-
-- pyserial (BSD 3-Clause): <https://github.com/pyserial/pyserial>
-- pytest (MIT), used only for the tests
 
 ## Trademarks
 
