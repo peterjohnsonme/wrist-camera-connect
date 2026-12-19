@@ -1,0 +1,17 @@
+# Personal data: downloaded photos and byte logs
+wqv-photos/
+wqv-logs/
+*.bin
+
+# Build output
+dist/
+WQVKit/.build/
+WQVKit/.swiftpm/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# macOS
+.DS_Store
