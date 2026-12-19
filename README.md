@@ -141,8 +141,7 @@ of pixels, two per byte, with the low nibble on the left.
 
 **Writing your own downloader?** [docs/PROTOCOL.md](docs/PROTOCOL.md) documents every step in a
 language-neutral way, with the bytes from a real download, a real photo to test your decoder
-against, and the places where the original notes were wrong. The first version of this project was
-a Python script; it is in the git history if you want it.
+against, and the places where the original notes were wrong.
 
 ## Credits
 

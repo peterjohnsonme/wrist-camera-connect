@@ -8,7 +8,8 @@ CONFIG=${1:-release}
 NAME="Wrist Camera Connect"          # display name: change here and in AppInfo.name
 EXECUTABLE="WristCameraConnect"
 BUNDLE_ID="local.WristCameraConnect" # placeholder until there's a real identifier
-VERSION="0.1.0"
+VERSION="0.1.1"
+BUILD="2"                            # increase with every release
 
 ROOT=${0:A:h:h}
 cd "$ROOT/WQVKit"
@@ -34,7 +35,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
