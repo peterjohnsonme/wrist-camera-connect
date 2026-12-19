@@ -314,3 +314,26 @@ func download(_ watch: FakeWatch, _ options: SessionOptions = fastOptions(), exp
         #expect(png.count < 120_000)
     }
 }
+
+/// docs/PROTOCOL.md, Appendix B.1 and B.2 (B.3 is RealRecordTests).
+@Suite struct ProtocolTestVectors {
+    func hex(_ s: String) -> [UInt8] { s.split(separator: " ").map { UInt8($0, radix: 16)! } }
+
+    @Test func frames() {
+        #expect(Framing.build(addr: 0xFF, ctrl: 0xB3) == hex("C0 FF B3 01 B2 C1"))
+        #expect(Framing.build(addr: 0x02, ctrl: 0x11) == hex("C0 02 11 00 13 C1"))
+        #expect(Framing.build(addr: 0x02, ctrl: 0x32, data: [0x06]) == hex("C0 02 32 06 00 3A C1"))
+        let escaped = hex("C0 02 42 05 7D E0 7D 5D 01 86 C1")
+        #expect(Framing.build(addr: 0x02, ctrl: 0x42, data: [0x05, 0xC0, 0x7D]) == escaped)
+        #expect(FrameParser().feed(escaped) == [Frame(addr: 0x02, ctrl: 0x42, data: [0x05, 0xC0, 0x7D])])
+    }
+
+    @Test func sequenceNumbers() {
+        let cases: [(Int, UInt8, UInt8)] = [(0, 0x31, 0x42), (6, 0xF1, 0x4E), (7, 0x11, 0x40), (8, 0x31, 0x42), (338, 0x71, 0x46)]
+        for (i, poll, reply) in cases {
+            #expect(PacketSequence.get(i) == poll && PacketSequence.ret(i) == reply)
+        }
+        #expect(PacketSequence.close(afterPackets: 1) == 0x54)
+        #expect(PacketSequence.close(afterPackets: 339) == 0x94)
+    }
+}

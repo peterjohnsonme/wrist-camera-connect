@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds "Wrist Camera Connect.app" into dist/ from the Swift package.
 # Usage: scripts/build-app.sh [debug|release]   (default: release)
+# Release builds are universal (Apple silicon and Intel).
 set -euo pipefail
 
 CONFIG=${1:-release}
@@ -11,8 +12,10 @@ VERSION="0.1.0"
 
 ROOT=${0:A:h:h}
 cd "$ROOT/WQVKit"
-swift build -c "$CONFIG" --product "$EXECUTABLE"
-BIN=$(swift build -c "$CONFIG" --show-bin-path)
+ARCHS=()
+[[ "$CONFIG" == release ]] && ARCHS=(--arch arm64 --arch x86_64)
+swift build -c "$CONFIG" "${ARCHS[@]}" --product "$EXECUTABLE"
+BIN=$(swift build -c "$CONFIG" "${ARCHS[@]}" --show-bin-path)
 
 APP="$ROOT/dist/$NAME.app"
 rm -rf "$APP"

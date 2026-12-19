@@ -1,312 +1,572 @@
-# Casio WQV-1 infrared protocol
-
-How to download photos from a Casio WQV-1 wrist camera over infrared, written so you can implement
-it in any language. Every byte example below comes from a real download: a WQV-1 talking to a Mac
-through Casio's PAD-2 adapter and an FTDI USB serial cable, in December 2026.
-
-Labels used throughout:
-
-- **Verified:** seen on a real watch in that download, or in the earlier test runs.
-- **From earlier work:** taken from [Gröber's notes](https://www.mgroeber.de/wqvprot.html) or
-  [Open WQV Link](https://github.com/JoshuMain/open-wqv-link), and consistent with what we saw, but
-  not separately tested.
-
-This document covers downloading only. The watch also accepts uploads (request `10 04`, from
-Gröber's notes); nothing here sends it, or anything else that changes or deletes data on the watch.
-
-Contents: [1 Physical link](#1-physical-link) · [2 Frames](#2-frames) · [3 A download, step by step](#3-a-download-step-by-step)
-· [4 Timing and retries](#4-timing-and-retries) · [5 Photo records](#5-photo-records)
-· [6 Worked example](#6-worked-example-a-real-photo) · [7 Pitfalls](#7-pitfalls)
-· [8 Corrections to earlier notes](#8-corrections-to-earlier-notes) · [9 Reference implementation](#9-reference-implementation)
-
-## 1. Physical link
-
-```
-WQV-1  ~~infrared~~>  Casio PAD-2  --RS-232-->  USB serial cable  --USB-->  computer
-```
+# Casio WQV-1 Infrared Download Protocol
 
 | | |
 |---|---|
-| Serial settings | 115200 baud, 8 data bits, no parity, 1 stop bit, no flow control. **Verified** |
-| Adapter power | The PAD-2 takes its power from the **DTR and RTS** lines. Set both on. **Verified** |
-| Who talks first | The computer always starts. The watch only ever answers a frame it was sent. **Verified** |
-| Echo | The PAD-2 did not echo our own frames back to us. Other infrared adapters may, so ignore any received frame identical to the one you just sent. |
+| **Version** | 1.0 |
+| **Date** | 2026-12-19 |
+| **Status** | Informational. Community documentation, not endorsed by or affiliated with Casio. |
+| **Applies to** | Casio WQV-1 wrist camera (2000), downloading photos to a computer |
 
-**Use a direct USB connection.** Through a USB dock (three hub levels deep), whole 62-byte USB
-packets from the FTDI chip were lost, and about 70% of replies arrived damaged. Plugged straight
-into the computer, there were no errors at all. **Verified**
+## Abstract
 
-## 2. Frames
+This document specifies the protocol a computer uses to download photos from a Casio WQV-1 wrist
+camera over infrared. It covers the serial link, frame format, connection procedure, data
+transfer, timers and error recovery, and the photo record format. The protocol was first described
+by Marcus Gröber and corrected by Open WQV Link. This document restates it in full, marks which
+behaviour was verified on a real watch, and gives a complete annotated trace and test vectors so it
+can be implemented in any language.
 
-Every message in both directions is one frame:
+## Table of contents
 
-```
-C0 | addr | ctrl | data ... | sum-hi | sum-lo | C1
-```
+1. [Introduction](#1-introduction)
+2. [Physical layer](#2-physical-layer)
+3. [Framing](#3-framing)
+4. [Addressing](#4-addressing)
+5. [Messages](#5-messages)
+6. [Procedures](#6-procedures)
+7. [Timers and error recovery](#7-timers-and-error-recovery)
+8. [Photo record format](#8-photo-record-format)
+9. [Interoperability notes](#9-interoperability-notes)
+10. [Security considerations](#10-security-considerations)
+11. [References](#11-references)
 
-| Field | Meaning |
+Appendices: [A. Annotated session trace](#appendix-a-annotated-session-trace) ·
+[B. Test vectors](#appendix-b-test-vectors) ·
+[C. Reference implementation](#appendix-c-reference-implementation) ·
+[D. Document history](#appendix-d-document-history)
+
+## 1. Introduction
+
+### 1.1 Scope
+
+This document covers **downloading every photo** from the watch. The watch also supports
+uploading photos to it, which Gröber's notes identify by the request `10 04`. Uploading and any
+other operation that changes or deletes data on the watch are out of scope.
+
+A host implementing this document MUST NOT send any control byte or request that is not defined in
+[Section 5](#5-messages).
+
+### 1.2 Requirements language
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT",
+"RECOMMENDED", "NOT RECOMMENDED", "MAY" and "OPTIONAL" in this document are to be interpreted as
+described in BCP 14 [[RFC2119](#ref-rfc2119)] [[RFC8174](#ref-rfc8174)] when, and only when, they
+appear in all capitals, as shown here.
+
+### 1.3 Terminology
+
+| Term | Meaning |
 |---|---|
-| `C0`, `C1` | Start and end of the frame. |
-| `addr` | `FF` (broadcast) until connected, then the address agreed during connection, normally `02`. |
-| `ctrl` | What the frame is: see section 3. |
-| `data` | Zero or more bytes. |
-| `sum` | 16-bit sum of `addr`, `ctrl` and every `data` byte, keeping the low 16 bits, sent high byte first. It is a plain sum, not the IrLAP CRC. |
+| **Host** | The computer downloading photos. The host always starts an exchange. |
+| **Watch** | The WQV-1. It only sends a frame in reply to a frame from the host. |
+| **Adapter** | The infrared transceiver between the watch and the host's serial port, such as the Casio PAD-2. |
+| **Frame** | One message in either direction, as defined in [Section 3](#3-framing). |
+| **Exchange** | One frame from the host and the watch's reply to it. |
+| **Poll** | A host frame asking for the next data packet. |
+| **Packet** | A watch frame carrying up to 128 bytes of photo data. |
+| **Record** | The 7229 bytes describing one photo ([Section 8](#8-photo-record-format)). |
 
-**Escaping.** After computing the checksum, every byte between `C0` and `C1` (address, control,
-data and both checksum bytes) that equals `C0`, `C1` or `7D` is sent as `7D` followed by the byte
-XOR `20`. So `C0` → `7D E0`, `C1` → `7D E1`, `7D` → `7D 5D`. Receivers undo this before checking
-the sum.
+### 1.4 Notation
 
-**Example.** The hello frame has address `FF`, control `B3` and no data. `FF + B3 = 01B2`, so:
+- Bytes are written as two hexadecimal digits, for example `C0`. Byte sequences are written in
+  transmission order, separated by spaces.
+- Multi-byte numbers are **big-endian** (most significant byte first) unless stated otherwise.
+- Bits are numbered 7 (most significant) to 0 (least significant).
+- `<<` is a left shift, `|` is bitwise OR, `&` is bitwise AND, `^` is bitwise XOR, and `mod` is the
+  remainder after division.
 
-```
-C0 FF B3 01 B2 C1
-```
+### 1.5 Provenance of statements
 
-**Receiving.** Replies can be split across several reads, which is normal with USB serial cables.
-Keep a buffer, and on each `C1` take the bytes after the most recent `C0`, unescape them, and
-check that there are at least 4 bytes and the checksum matches. Throw away anything else. **Verified**
+Each behaviour is marked with one of:
 
-## 3. A download, step by step
+- **[Verified]:** observed on a real WQV-1, connected through a Casio PAD-2 adapter and an FTDI
+  FT232R USB serial cable on macOS, in December 2026.
+- **[Prior work]:** taken from [[GROEBER](#ref-groeber)] or [[OWL](#ref-owl)], consistent with
+  observed behaviour but not separately tested.
 
-On the watch, press MODE to reach **IR**, then choose **COM → PC**. The watch shows REMOTE and
-starts listening.
+## 2. Physical layer
 
-These are the frames from the real download, with timestamps in seconds from opening the port.
-`>` is the computer, `<` is the watch.
-
-### 3.1 Hello
-
-Send the hello frame every 200 ms until the watch answers. (The app keeps trying for two
-minutes.)
+### 2.1 Link
 
 ```
-0.313 > C0 FF B3 01 B2 C1
-0.323 < C0 FF A3 0F 1A 16 04 01 E5 C1          FF A3 + 4 clock bytes
+Watch  ~~infrared~~>  Adapter  --RS-232-->  USB serial cable  --USB-->  Host
 ```
 
-The 4 bytes after `A3` are the watch's clock. They look like hours, minutes, seconds and a
-fraction: `0F 1A 16` is 15:26:22, close to the time of this download.
+The adapter converts infrared to RS-232 serial and back. The host MUST configure its serial port
+as follows. **[Verified]**
 
-### 3.2 Connect
+| Parameter | Value |
+|---|---|
+| Speed | 115200 bit/s |
+| Data bits | 8 |
+| Parity | None |
+| Stop bits | 1 |
+| Flow control | None |
 
-Send the clock bytes back with the address you want the watch to use (`02`):
+### 2.2 Adapter power
+
+The Casio PAD-2 is powered from the serial port's DTR and RTS lines. A host using a line-powered
+adapter MUST assert both DTR and RTS before sending, and SHOULD allow about 300 ms for the adapter
+to start. **[Verified]**
+
+### 2.3 Echo
+
+Some infrared adapters return the host's own transmissions to the host. A host SHOULD discard any
+received frame identical to the frame it most recently sent. The PAD-2 did not echo. **[Verified]**
+
+### 2.4 USB connection
+
+USB hubs and docks can corrupt this link. Through a CalDigit TS4 dock, in two tests on different
+ports (two and three hubs deep), the USB serial cable lost whole 62-byte USB packets. In the second
+test, 40 of 62 data replies arrived exactly 62 bytes short, and about half of all attempts to set
+the serial port's speed failed. Connected directly to the host, the same hardware had no errors.
+**[Verified]** Hosts SHOULD advise users to connect the cable directly.
+
+## 3. Framing
+
+### 3.1 Frame format
 
 ```
-0.323 > C0 FF 93 0F 1A 16 04 02 01 D7 C1       FF 93 + clock + address 02
-0.355 < C0 02 63 00 65 C1                      63: accepted, now at address 02
++------+------+------+----------------+--------+--------+------+
+|  C0  | addr | ctrl |  data (0..n)   | sum-hi | sum-lo |  C1  |
++------+------+------+----------------+--------+--------+------+
+  BOF                                                      EOF
 ```
 
-From here on, use the address from the watch's reply. The watch repeats its `63` a few times
-(two extra here, one of them split across two reads), so keep reading past repeats.
-
-### 3.3 Ready
-
-```
-0.355 > C0 02 11 00 13 C1
-0.371 < C0 02 63 00 65 C1                      a repeated 63: ignore it
-0.859 > C0 02 11 00 13 C1                      no 01 yet, so ask again
-0.883 < C0 02 01 00 03 C1                      01: ready
-```
-
-### 3.4 Request all photos
-
-```
-0.884 > C0 02 10 01 00 13 C1                   10 01: send every photo
-0.915 < C0 02 21 00 23 C1                      21: accepted
-```
-
-### 3.5 Header
-
-```
-0.915 > C0 02 11 00 13 C1
-0.931 < C0 02 20 07 FA 1C 3D 06 01 82 C1       20 + 5 header bytes
-```
-
-| Header byte | Value | Meaning |
+| Field | Size | Description |
 |---|---|---|
-| 1–2 | `07 FA` | Unknown. The same in every download from this watch. |
-| 3–4 | `1C 3D` | Record size, high byte first: 7229 bytes per photo. **Verified** |
-| 5 | `06` | Number of photos on the watch. **Verified:** this watch held 6 photos. |
+| BOF | 1 | Beginning of frame, always `C0`. |
+| addr | 1 | Address ([Section 4](#4-addressing)). |
+| ctrl | 1 | Control byte, which identifies the message ([Section 5](#5-messages)). |
+| data | 0 or more | Message data. |
+| sum | 2 | Checksum ([Section 3.2](#32-checksum)), big-endian. |
+| EOF | 1 | End of frame, always `C1`. |
 
-Expect to receive count × size bytes: 6 × 7229 = 43,374 here.
+Everything between BOF and EOF is subject to transparency ([Section 3.3](#33-transparency)).
+**[Verified]**
 
-### 3.6 Start the data
+### 3.2 Checksum
 
-```
-0.932 > C0 02 32 06 00 3A C1                   32 06: start
-0.963 < C0 02 41 00 43 C1                      41: starting
-```
-
-### 3.7 Data packets
-
-Ask for each packet with a poll, and the watch answers with `05` followed by 128 bytes of data.
-For packet number *i*, counting from 0:
+The checksum is the arithmetic sum of the `addr`, `ctrl` and `data` bytes, before transparency,
+modulo 65536:
 
 ```
-poll  = (((i + 1) mod 8) << 5) | 0x11
-reply = 0x40 | (((i + 1) mod 8) << 1)
+sum = (addr + ctrl + data[0] + ... + data[n-1]) mod 65536
+```
+
+It is sent as two bytes, high byte first. It is not the IrLAP frame check sequence. **[Verified]**
+
+### 3.3 Transparency
+
+After the checksum is computed, every byte from `addr` to `sum-lo` that equals `C0`, `C1` or `7D` is
+replaced by the two bytes `7D`, (byte `^` `20`):
+
+| Original | Transmitted |
+|---|---|
+| `C0` | `7D E0` |
+| `C1` | `7D E1` |
+| `7D` | `7D 5D` |
+
+The receiver reverses this before checking the checksum. **[Verified]**
+
+### 3.4 Reception
+
+Replies can arrive split across several reads from the serial port. A receiver:
+
+1. MUST buffer received bytes until it sees EOF (`C1`).
+2. MUST take the bytes after the **last** BOF (`C0`) before that EOF, and discard any bytes
+   before it.
+3. MUST reverse transparency. If a `7D` is the last byte, the frame MUST be discarded.
+4. MUST discard the frame if fewer than 4 bytes remain, or if the checksum does not match.
+
+A discarded frame is treated as no reply ([Section 7](#7-timers-and-error-recovery)).
+
+## 4. Addressing
+
+| Address | Use |
+|---|---|
+| `FF` | Broadcast. Used by both sides until a connection is made. |
+| `02` | The address the host proposes, and the watch adopts, in the connect exchange. |
+
+After connecting, the host MUST use the address from the watch's connect reply
+([Section 6.2](#62-connection)) for every frame. **[Verified]**
+
+## 5. Messages
+
+Messages are identified by the control byte and the direction. The data column lists the data
+field's contents.
+
+| Direction | ctrl | Data | Name | Section |
+|---|---|---|---|---|
+| Host → Watch | `B3` | none | Hello | [6.1](#61-discovery) |
+| Watch → Host | `A3` | clock (4) | Hello reply | [6.1](#61-discovery) |
+| Host → Watch | `93` | clock (4), address (1) | Connect | [6.2](#62-connection) |
+| Watch → Host | `63` | none | Acknowledge connect or disconnect | [6.2](#62-connection), [6.9](#69-disconnection) |
+| Host → Watch | `11` | none | Ready poll, header poll | [6.3](#63-ready), [6.5](#65-header) |
+| Watch → Host | `01` | none | Ready | [6.3](#63-ready) |
+| Host → Watch | `10` | `01` | Request all photos | [6.4](#64-request) |
+| Watch → Host | `21` | none | Request accepted | [6.4](#64-request) |
+| Watch → Host | `20` | header (5) | Header | [6.5](#65-header) |
+| Host → Watch | `32` | `06` | Start data | [6.6](#66-start-of-data) |
+| Watch → Host | `41` | none | Starting | [6.6](#66-start-of-data) |
+| Host → Watch | see 6.7 | none | Data poll | [6.7](#67-data-transfer) |
+| Watch → Host | see 6.7 | `05`, then up to 128 bytes | Data packet | [6.7](#67-data-transfer) |
+| Host → Watch | see 6.8 | `06` | End of transfer | [6.8](#68-end-of-transfer) |
+| Watch → Host | low four bits `1` | none | End acknowledged | [6.8](#68-end-of-transfer) |
+| Host → Watch | `53` | none | Disconnect | [6.9](#69-disconnection) |
+
+The control bytes resemble IrLAP's [[IRLAP](#ref-irlap)]: `93` and `53` match its SNRM and DISC
+commands, `63` its UA response, and the data poll and packet bytes carry IrLAP-style receive and
+send sequence numbers.
+
+## 6. Procedures
+
+### 6.0 Overview
+
+```
+   IDLE
+    |  host sends Hello every 200 ms        (user puts the watch in IR > COM > PC)
+    v
+ DISCOVERY --- Hello reply (A3) ---> CONNECTING --- 63 ---> CONNECTED
+                                                               |  11 / 01
+                                                               v
+                                                             READY
+                                                               |  10 01 / 21,  11 / 20 header,  32 06 / 41
+                                                               v
+                                                           TRANSFER  <-- data poll / data packet, repeated
+                                                               |  all bytes received
+                                                               v
+                                                            CLOSING  --- end of transfer / x1, then 53 / 63
+                                                               v
+                                                              IDLE
+```
+
+Every step is an exchange: the host sends one frame and waits for the expected reply, retrying as
+described in [Section 7](#7-timers-and-error-recovery). Replies other than the expected one MUST be
+ignored and do not end the wait.
+
+### 6.1 Discovery
+
+The user puts the watch in **IR → COM → PC** mode, and the watch shows REMOTE. The host sends
+Hello, `FF B3` with no data, every 200 ms until a Hello reply arrives.
+
+The Hello reply carries 4 clock bytes. They appear to be hours, minutes, seconds and a fraction of a
+second: in the trace in Appendix A, `0F 1A 16` is 15:26:22, close to the time of the download. The
+host MUST keep these bytes for the connect message. **[Verified]**
+
+### 6.2 Connection
+
+The host sends Connect: `FF 93`, the 4 clock bytes, and the address it proposes (`02`). The watch
+replies with `63` from its new address. The watch may send `63` several more times, and the host
+MUST ignore the repeats. **[Verified]**
+
+### 6.3 Ready
+
+The host sends `11` until the watch replies `01`. **[Verified]**
+
+### 6.4 Request
+
+The host sends `10` with data `01`, a request for every photo. The watch replies `21`.
+**[Verified]**
+
+### 6.5 Header
+
+The host sends `11`. The watch replies `20` with 5 header bytes:
+
+| Byte | Example | Meaning |
+|---|---|---|
+| 0–1 | `07 FA` | Unknown. The same in every download observed. |
+| 2–3 | `1C 3D` | Record size in bytes, big-endian. 7229. **[Verified]** |
+| 4 | `06` | Number of photos on the watch. **[Verified]** |
+
+The host then expects *count* × *size* bytes of data. If the record size is not 7229, the host
+SHOULD warn that [Section 8](#8-photo-record-format) may not apply.
+
+### 6.6 Start of data
+
+The host sends `32` with data `06`. The watch replies `41`. **[Verified]**
+
+### 6.7 Data transfer
+
+The host requests packets in order, numbered from *i* = 0. For packet *i*, the host sends a data
+poll whose control byte is *poll(i)*, and the watch replies with a data packet whose control byte
+is *reply(i)*:
+
+```
+poll(i)  = (((i + 1) mod 8) << 5) | 0x11
+reply(i) = 0x40 | (((i + 1) mod 8) << 1)
 ```
 
 | *i* mod 8 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|---|
-| Poll | `31` | `51` | `71` | `91` | `B1` | `D1` | `F1` | `11` |
-| Reply | `42` | `44` | `46` | `48` | `4A` | `4C` | `4E` | `40` |
+| poll(i) | `31` | `51` | `71` | `91` | `B1` | `D1` | `F1` | `11` |
+| reply(i) | `42` | `44` | `46` | `48` | `4A` | `4C` | `4E` | `40` |
 
-These are IrLAP-style sequence numbers: the poll carries the number of the packet it wants in
-bits 7–5, and the reply carries its own number in bits 3–1.
+The data in each packet is the byte `05` followed by up to 128 bytes of photo data. The host:
 
-```
-0.964 > C0 02 31 00 33 C1                      packet 0, please
-1.235 < C0 02 42 05 20 20 20 ... 3A 6C C1      42 + 05 + 128 bytes
-1.263 > C0 02 51 00 53 C1                      packet 1
-1.294 < C0 02 44 05 EE EE EE ... 53 3E C1
-...
-23.094 > C0 02 F1 00 F3 C1                     packet 334 (334 mod 8 = 6)
-23.164 > C0 02 11 00 13 C1                     packet 335: the numbers wrap round
-23.196 < C0 02 40 05 00 00 ...
-```
+1. MUST accept only a reply whose control byte is *reply(i)*.
+2. MUST remove the leading `05` and append the remaining bytes to the data received.
+3. MUST stop polling once it holds *count* × *size* bytes. Bytes beyond that are not part of any
+   record and MAY be kept separately or discarded.
 
-Drop the `05` from each reply and append the other 128 bytes. Stop once you have count × size
-bytes. The last packet can run past the end; those extra bytes are not part of any photo. Here
-43,374 bytes took 339 packets.
+If no valid reply arrives, the host MUST send the same poll again; the watch then resends the same
+packet. **[Verified]**
 
-**Lost or damaged replies:** send the same poll again, and the watch resends the same packet.
-**Verified** on the dock connection described in section 1, where most replies needed resending.
+### 6.8 End of transfer
 
-### 3.8 End the transfer
-
-Send the end-of-transfer frame with data `06`. Its control byte depends on *n*, the number of
-packets received:
+When all data has been received, the host sends the end-of-transfer message, with data `06`. Its
+control byte depends on *n*, the number of packets received:
 
 ```
-close = (((n + 1) mod 8) << 5) | 0x14
+close(n) = (((n + 1) mod 8) << 5) | 0x14
 ```
 
-The watch replies with any control byte whose low four bits are `1`.
+The watch acknowledges with any control byte whose low four bits are `1`, for example `61`.
+**[Verified]** for *n* = 339, where close(n) = `94`.
 
-```
-23.403 > C0 02 94 06 00 9C C1                  n = 339: (340 mod 8) = 4, so 94
-23.434 < C0 02 61 00 63 C1                     61: done
-```
+If the watch does not acknowledge, the host MAY send the end-of-transfer message with control byte
+`54` instead. This is the value in Gröber's capture, and the value of close(n) whenever
+(*n* + 1) mod 8 = 2. **[Prior work]**
 
-If the watch doesn't answer, try the fixed value `54 06`, which is what appears in Gröber's
-capture. (`54` is the formula's value whenever (*n* + 1) mod 8 = 2.)
+If the user cancels during the transfer, the host SHOULD send one end-of-transfer message for the
+packets received so far, then disconnect.
 
-### 3.9 Disconnect
+### 6.9 Disconnection
 
-```
-23.435 > C0 02 53 00 55 C1
-23.450 < C0 02 63 00 65 C1
-```
+The host sends `53`. The watch replies `63` and returns to its COM menu. **[Verified]**
 
-The watch shows SENDING, then 0%, then goes back to its COM menu. **Verified**
+A `53` sent immediately after connecting, with no transfer, was ignored: the watch stayed on REMOTE
+until it timed out by itself. **[Verified]** A host MUST NOT treat a missing reply to this as an
+error.
 
-## 4. Timing and retries
+If the end-of-transfer or disconnect exchange fails after all the data has been received, the host
+MUST still treat the download as successful.
 
-What the real link looked like:
+## 7. Timers and error recovery
 
-- The watch answers a control frame in about 10–30 ms.
-- One data packet (poll, 128-byte reply) takes about 60 ms, or about 1.9 KB/s overall. Six
-  photos took 23 seconds, so a full watch of 100 photos should take about six minutes.
-- Inside one reply there can be gaps of up to about 25 ms between USB reads.
+### 7.1 Timers
 
-Settings that worked:
+The following values worked on real hardware and are RECOMMENDED. The watch answered control
+messages within about 10–30 ms, and a full data exchange took about 60 ms (about 1.9 KB/s), so six
+photos took 23 seconds and 100 photos would take about six minutes. **[Verified]**
 
-| Setting | Value |
-|---|---|
-| Hello | every 200 ms |
-| Control frames | wait 500 ms for a reply, up to 5 tries |
-| Data polls | wait 1 s, up to 8 tries |
-| Damaged reply | if part of a reply arrived and then nothing more for 60 ms, resend straight away (up to 40 extra times) |
-
-## 5. Photo records
-
-The data is count records of 7229 bytes each, one per photo, in the watch's order.
-
-| Offset | Length | Contents |
+| Timer | Value | Tries |
 |---|---|---|
-| 0 | 24 | Name, ASCII, padded with spaces. Usually blank. |
-| 24 | 1 | Year − 2000 |
-| 25 | 1 | Month, 1–12 |
-| 26 | 1 | Day |
-| 27 | 1 | Hour, 0–23. **Verified:** hour comes before minute. |
-| 28 | 1 | Minute |
-| 29 | 7200 | Pixels: 120 × 120, 4 bits each |
+| Hello interval | 200 ms | until the user's wait limit (the reference app waits 2 minutes) |
+| Control reply timeout | 500 ms | 5 |
+| Data reply timeout | 1 s | 8 |
+| Disconnect reply timeout | 500 ms | 3 |
+| Quiet time before resending a damaged reply | 60 ms | up to 40 extra tries per exchange |
 
-The date is the watch's local time, with no time zone.
+### 7.2 Retransmission
 
-**Pixels.** Rows go from top to bottom and pixels from left to right, two per byte:
+On a timeout, the host resends the same frame. A frame that was discarded under
+[Section 3.4](#34-reception) counts as no reply.
 
-- The **low** four bits are the **left** pixel, and the high four bits the right one. **Verified:**
-  with the halves swapped, edges come out visibly jagged.
-- **0 is white and 15 is black. Verified.** A common mapping to 8-bit grey is
-  `grey = 255 − 17 × value`.
+A host MAY resend early: if part of a reply has arrived and then nothing more for the quiet time,
+the reply is incomplete and can be requested again without waiting for the full timeout. The quiet
+time MUST be longer than the gaps inside a normal reply; gaps of up to about 25 ms were observed
+between USB reads. **[Verified]**
 
-## 6. Worked example: a real photo
+### 7.3 Partial downloads
 
-[`examples/atv-record.bin`](examples/atv-record.bin) is one 7229-byte record from the download
-above, and [`examples/atv.png`](examples/atv.png) is what it should decode to, shown here at 10×.
+If the transfer fails, every complete 7229-byte record already received is a valid photo. A host
+SHOULD keep the data received so far rather than discard it.
+
+## 8. Photo record format
+
+### 8.1 Record
+
+The data is *count* consecutive records, one per photo, in the watch's order. Each record is 7229
+bytes:
+
+| Offset | Size | Field | Description |
+|---|---|---|---|
+| 0 | 24 | name | ASCII, padded with spaces (`20`). Usually blank. |
+| 24 | 1 | year | Year − 2000 |
+| 25 | 1 | month | 1–12 |
+| 26 | 1 | day | 1–31 |
+| 27 | 1 | hour | 0–23 |
+| 28 | 1 | minute | 0–59 |
+| 29 | 7200 | pixels | [Section 8.2](#82-pixels) |
+
+The date is the watch's local time, with no time zone. The hour comes before the minute.
+**[Verified]**
+
+### 8.2 Pixels
+
+The image is 120 × 120 pixels, 4 bits per pixel, 2 pixels per byte. Rows run from top to bottom and
+pixels from left to right. **[Verified]**
+
+- The **low** four bits (bits 3–0) are the **left** pixel, and the high four bits the right pixel.
+- Value 0 is white and value 15 is black.
+
+A RECOMMENDED mapping to 8-bit grey (0 = black, 255 = white) is:
+
+```
+grey = 255 − 17 × value
+```
+
+## 9. Interoperability notes
+
+### 9.1 Differences from earlier documentation
+
+| Item | [[GROEBER](#ref-groeber)] | This document |
+|---|---|---|
+| Photo count, header byte 4 | `01` in the capture, easily read as a constant | The number of photos. **[Verified]** |
+| End of transfer | The literal `54 06` | Depends on the packet count ([6.8](#68-end-of-transfer)). **[Verified]** |
+| Date bytes | Minute before hour | Hour before minute, as corrected by [[OWL](#ref-owl)]. **[Verified]** |
+| Packet payload | Different | 128 bytes after the `05`, as corrected by [[OWL](#ref-owl)]. **[Verified]** |
+| Pixel order | Different | Low four bits are the left pixel, as corrected by [[OWL](#ref-owl)] and as in [[JONGENBURGER](#ref-jongenburger)]. **[Verified]** |
+
+### 9.2 Adapters
+
+Only the combination in [Section 1.5](#15-provenance-of-statements) has been verified. Other serial
+infrared adapters that pass SIR at 115200 bit/s are expected to work. USB IrDA dongles that do not
+appear as a serial port, such as the Casio PAD-5, require a different driver and are not covered.
+
+## 10. Security considerations
+
+- **No authentication.** Anyone with a compatible adapter within infrared range can read every photo
+  while the watch is in PC mode. The user enters this mode deliberately, and the watch leaves it
+  after a timeout or when the session ends.
+- **Weak integrity check.** The 16-bit sum detects most transmission errors but not deliberate
+  changes, and some combinations of errors can cancel out. Implementations MUST NOT rely on it for
+  anything beyond detecting line noise.
+- **Writing to the watch.** The watch accepts uploads ([Section 1.1](#11-scope)). Implementations
+  that only download MUST NOT send any message not listed in [Section 5](#5-messages), so a bug
+  cannot change or delete the user's photos.
+- **Untrusted input.** Hosts MUST validate lengths and the header's record size and count before
+  allocating memory or indexing into received data. A damaged or malicious peer could send any
+  values.
+
+## 11. References
+
+<a id="ref-rfc2119"></a>**[RFC2119]** Bradner, S., "Key words for use in RFCs to Indicate Requirement
+Levels", BCP 14, RFC 2119, March 1997. <https://www.rfc-editor.org/rfc/rfc2119>
+
+<a id="ref-rfc8174"></a>**[RFC8174]** Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key
+Words", BCP 14, RFC 8174, May 2017. <https://www.rfc-editor.org/rfc/rfc8174>
+
+<a id="ref-groeber"></a>**[GROEBER]** Gröber, M., "Casio WQV-1 protocol".
+<https://www.mgroeber.de/wqvprot.html>
+
+<a id="ref-owl"></a>**[OWL]** Main, J., "Open WQV Link", MIT licence.
+<https://github.com/JoshuMain/open-wqv-link>
+
+<a id="ref-jongenburger"></a>**[JONGENBURGER]** Jongenburger, K., "WQV-2 protocol".
+<https://wqv-wristcam.sourceforge.net/protocol/protocol.html>
+
+<a id="ref-irlap"></a>**[IRLAP]** Infrared Data Association, "Serial Infrared Link Access Protocol
+(IrLAP)", Version 1.1, 1996.
+
+## Appendix A. Annotated session trace
+
+A complete download of 6 photos, from the host's log. Times are seconds from opening the port. `>`
+is host to watch, and `<` is watch to host. Data packets are shortened with `...`.
+
+```
+ 0.313 > C0 FF B3 01 B2 C1                    Hello
+ 0.323 < C0 FF A3 0F 1A 16 04 01 E5 C1        Hello reply, clock 0F 1A 16 04
+ 0.323 > C0 FF 93 0F 1A 16 04 02 01 D7 C1     Connect, proposing address 02
+ 0.355 < C0 02 63 00 65 C1                    Acknowledged; watch is now at 02
+ 0.355 > C0 02 11 00 13 C1                    Ready poll
+ 0.371 < C0 02 63 00 65 C1                    Repeated 63: ignored
+ 0.387 < C0                                   Another repeated 63, split
+ 0.403 < 02 63 00 65 C1                       across two reads: ignored
+ 0.859 > C0 02 11 00 13 C1                    Ready poll, retried after timeout
+ 0.883 < C0 02 01 00 03 C1                    Ready
+ 0.884 > C0 02 10 01 00 13 C1                 Request all photos
+ 0.899 < C0 02                                Accepted, split
+ 0.915 < 21 00 23 C1                          across two reads
+ 0.915 > C0 02 11 00 13 C1                    Header poll
+ 0.931 < C0 02 20 07 FA 1C 3D 06 01 82 C1     Header: 7229-byte records, 6 photos
+ 0.932 > C0 02 32 06 00 3A C1                 Start data
+ 0.963 < C0 02 41 00 43 C1                    Starting
+ 0.964 > C0 02 31 00 33 C1                    Poll, packet 0
+ 1.235 < C0 02 42 05 20 20 20 ... 3A 6C C1    Packet 0: 05 + 128 bytes
+ 1.263 > C0 02 51 00 53 C1                    Poll, packet 1
+ 1.294 < C0 02 44 05 EE EE EE ... 53 3E C1    Packet 1
+   ...
+23.094 > C0 02 F1 00 F3 C1                    Poll, packet 334 (334 mod 8 = 6)
+23.164 > C0 02 11 00 13 C1                    Poll, packet 335: numbering wraps
+23.196 < C0 02 40 05 00 00 00 ...             Packet 335
+   ...
+23.342 > C0 02 71 00 73 C1                    Poll, packet 338, the last
+23.386 < C0 02 46 05 00 00 00 ...             Packet 338
+23.403 > C0 02 94 06 00 9C C1                 End of transfer, n = 339
+23.434 < C0 02 61 00 63 C1                    Acknowledged
+23.435 > C0 02 53 00 55 C1                    Disconnect
+23.450 < C0 02 63 00 65 C1                    Acknowledged; the watch returns to its menu
+```
+
+6 × 7229 = 43,374 bytes took 339 packets.
+
+## Appendix B. Test vectors
+
+### B.1 Frames
+
+| Frame (addr, ctrl, data) | Checksum | Transmitted bytes |
+|---|---|---|
+| `FF`, `B3`, none | `01B2` | `C0 FF B3 01 B2 C1` |
+| `02`, `11`, none | `0013` | `C0 02 11 00 13 C1` |
+| `02`, `32`, `06` | `003A` | `C0 02 32 06 00 3A C1` |
+| `02`, `42`, `05 C0 7D` | `0186` | `C0 02 42 05 7D E0 7D 5D 01 86 C1` |
+
+The last vector exercises transparency: the data bytes `C0` and `7D` are escaped, and the checksum
+is computed over the original bytes.
+
+### B.2 Sequence numbers
+
+| *i* | poll(i) | reply(i) |
+|---|---|---|
+| 0 | `31` | `42` |
+| 6 | `F1` | `4E` |
+| 7 | `11` | `40` |
+| 8 | `31` | `42` |
+| 338 | `71` | `46` |
+
+| *n* | close(n) |
+|---|---|
+| 1 | `54` |
+| 339 | `94` |
+
+### B.3 Photo record
+
+[`examples/atv-record.bin`](examples/atv-record.bin) is one record from the session in Appendix A.
+[`examples/atv.png`](examples/atv.png) is the expected image, shown here at 10×.
 
 <img src="examples/atv.png" width="360" alt="The decoded example photo: a toy ATV with a rider">
 
-The first 37 bytes:
-
 ```
-20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20    name: blank
-1A 0C 13 00 00                                                               date
-EE EE DD DE ...                                                              pixels
+Offset 0:   20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20   name: blank
+Offset 24:  1A 0C 13 00 00                                                              2026-12-19 00:00
+Offset 29:  EE EE DD DE ...                                                             pixels
 ```
 
-- **Date:** `1A 0C 13 00 00` is year 2000 + 26, month 12, day 19, 00:00, so **2026-12-19 00:00**.
-- **Pixels:** each byte gives its low half first, so `EE EE DD DE` is the values
-  `14 14 14 14 13 13 14 13`. As grey (`255 − 17 × value`) that's `17 17 17 17 34 34 17 34`: the
-  very dark top-left corner of the photo.
-- **Check your decoder:** the full 14,400 grey bytes (one per pixel, row by row) have the SHA-256
-  hash `feef2f142d6a37131f9e99791d3c19be56f2774d9f05629102cab4dea2c0675c`.
+| Check | Expected |
+|---|---|
+| Date | 2000 + `1A` (26), month `0C` (12), day `13` (19), 00:00, so 2026-12-19 00:00 |
+| First 8 pixel values | `EE EE DD DE` → 14 14 14 14 13 13 14 13 |
+| First 8 grey values | 17 17 17 17 34 34 17 34 |
+| SHA-256 of all 14,400 grey values, one byte per pixel, row by row | `feef2f142d6a37131f9e99791d3c19be56f2774d9f05629102cab4dea2c0675c` |
 
-## 7. Pitfalls
+## Appendix C. Reference implementation
 
-- **Hubs and docks lose data.** If replies keep failing their checksum, connect the cable
-  directly (section 1).
-- **Don't disconnect straight after connecting.** A bare `53` sent just after connecting was
-  ignored: the watch stayed on REMOTE until it timed out by itself. After a transfer, `53` works.
-  **Verified**
-- **Replies arrive in pieces.** Buffer received bytes until you see `C1`, as in section 2.
-- **Repeated replies.** The watch repeats `63` after connecting. Match on the control byte you
-  are waiting for and ignore the rest.
-- **Keep what you have.** If a download fails partway, every complete 7229-byte record received
-  so far is still a good photo.
-
-## 8. Corrections to earlier notes
-
-Gröber's notes were the starting point for every later project. On a real watch, these details
-differ from them:
-
-| Detail | Earlier notes | Actual |
-|---|---|---|
-| Photo count, header byte 5 | `01` in the capture, so easy to take as a constant | The number of photos. **Verified** (6) |
-| End of transfer | The literal `54 06` | Control byte depends on the packet count (section 3.8). `54` is one case. **Verified** (`94` after 339 packets) |
-| Date bytes | Minute before hour | Hour before minute. Corrected by Open WQV Link. **Verified** |
-| Packet payload | Different | 128 bytes after the `05`, as corrected by Open WQV Link. **Verified** |
-| Pixel order | Different | Low four bits are the left pixel, as corrected by Open WQV Link and as in Kees Jongenburger's WQV-2 notes. **Verified** |
-
-## 9. Reference implementation
-
-The Swift code in this repository follows this document, and the files are short:
+The Swift package in this repository implements this document.
 
 | Topic | File |
 |---|---|
-| Constants, frames, checksum, escaping, parsing, packet numbering | [`WQVKit/Sources/WQVKit/Framing.swift`](../WQVKit/Sources/WQVKit/Framing.swift) |
-| The download, step by step, with retries | [`WQVKit/Sources/WQVKit/Session.swift`](../WQVKit/Sources/WQVKit/Session.swift) |
-| Records, dates and pixels | [`WQVKit/Sources/WQVKit/Photo.swift`](../WQVKit/Sources/WQVKit/Photo.swift) |
-| A simulated watch, for testing without one | [`WQVKit/Tests/WQVKitTests/FakeWatch.swift`](../WQVKit/Tests/WQVKitTests/FakeWatch.swift) |
+| Framing, checksum, transparency, reception, sequence numbers ([3](#3-framing), [6.7](#67-data-transfer), [6.8](#68-end-of-transfer)) | [`WQVKit/Sources/WQVKit/Framing.swift`](../WQVKit/Sources/WQVKit/Framing.swift) |
+| Procedures, timers, retransmission ([6](#6-procedures), [7](#7-timers-and-error-recovery)) | [`WQVKit/Sources/WQVKit/Session.swift`](../WQVKit/Sources/WQVKit/Session.swift) |
+| Records and pixels ([8](#8-photo-record-format)) | [`WQVKit/Sources/WQVKit/Photo.swift`](../WQVKit/Sources/WQVKit/Photo.swift) |
+| A simulated watch for testing | [`WQVKit/Tests/WQVKitTests/FakeWatch.swift`](../WQVKit/Tests/WQVKitTests/FakeWatch.swift) |
 
-Every download made by the app or the `wqv` command-line tool also saves a `session.log` with
-every byte sent and received, in the same format as the examples above.
+The test vectors in Appendix B are checked by the package's tests. Every download made with the app
+or the `wqv` command-line tool saves a `session.log` in the format of Appendix A.
 
-## Sources
+## Appendix D. Document history
 
-- Marcus Gröber, WQV-1 protocol notes: <https://www.mgroeber.de/wqvprot.html>
-- Josh Main, Open WQV Link: <https://github.com/JoshuMain/open-wqv-link> (MIT)
-- Kees Jongenburger, WQV-2 protocol notes: <https://wqv-wristcam.sourceforge.net/protocol/protocol.html>
+| Version | Date | Changes |
+|---|---|---|
+| 1.0 | 2026-12-19 | First version, based on [[GROEBER](#ref-groeber)] and [[OWL](#ref-owl)] and checked against a real WQV-1. |
