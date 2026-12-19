@@ -50,7 +50,9 @@ final class PhotosAdder {
             let items: [(data: Data, date: Date?, name: String)] = try todo.map {
                 (try $0.photo.pngData(scale: AppInfo.exportScale), $0.photo.date, $0.photo.fileName)
             }
-            try await PHPhotoLibrary.shared().performChanges {
+            // @Sendable: Photos runs this on its own queue, and older compilers (Swift 6.0/6.1)
+            // otherwise treat it as main-actor code being sent away.
+            try await PHPhotoLibrary.shared().performChanges { @Sendable in
                 for item in items {
                     let request = PHAssetCreationRequest.forAsset()
                     let options = PHAssetResourceCreationOptions()
