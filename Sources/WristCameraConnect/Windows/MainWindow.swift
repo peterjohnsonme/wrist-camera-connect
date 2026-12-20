@@ -142,6 +142,8 @@ final class MainWindow: Window {
     // MARK: Layout
 
     private func layout() {
+        // Windows sends WM_SIZE while build() is still adding controls (SetMenu does).
+        guard let preview, fonts != nil else { return }
         var rc = RECT()
         GetClientRect(hwnd, &rc)
         let s = { (v: Int) in scaled(v, self.dpi) }

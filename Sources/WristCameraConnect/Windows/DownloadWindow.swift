@@ -200,6 +200,7 @@ final class DownloadWindow: Window {
     }
 
     private func layout() {
+        guard let strip, fonts != nil else { return }      // not built yet
         var rc = RECT()
         GetClientRect(hwnd, &rc)
         let s = { (v: Int) in scaled(v, self.dpi) }

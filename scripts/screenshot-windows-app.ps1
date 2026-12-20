@@ -29,6 +29,24 @@ public static class Win {
 }
 "@
 
+# If the app dies, run the unpackaged build under the Windows SDK's debugger and print
+# where it stopped, so a crash in CI comes with a stack.
+function Show-CrashStack {
+    $cdb = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Debuggers\x64\cdb.exe"
+    if (-not (Test-Path $cdb)) { Write-Host "cdb.exe not found: no stack"; return }
+    $bin = (swift build -c release --show-bin-path).Trim()
+    $log = Join-Path $OutDir "crash-stack.txt"
+    $exe = Join-Path $bin "WristCameraConnect.exe"
+    $cdbArgs = "-g -lines -y `"$bin`" -c `".lastevent; .ecxr; kn 40; q`" `"$exe`""
+    $debugger = Start-Process -FilePath $cdb -ArgumentList $cdbArgs -PassThru -NoNewWindow -RedirectStandardOutput $log
+    if (-not $debugger.WaitForExit(90000)) {
+        Stop-Process -Id $debugger.Id -Force
+        Get-Process WristCameraConnect -ErrorAction SilentlyContinue | Stop-Process -Force
+        Write-Host "The app did not crash under the debugger."
+    }
+    Get-Content $log | Write-Host
+}
+
 $process = Start-Process -FilePath $App -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(20)
@@ -52,6 +70,9 @@ try {
     $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $graphics.Dispose(); $bitmap.Dispose()
     Write-Host "saved $path ($w x $h)"
+} catch {
+    Show-CrashStack
+    throw
 } finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
 }
