@@ -108,9 +108,9 @@ final class DownloadWindow: Window {
             }
             secondary = ("Cancel", { [unowned self] in close(nil) })
             primary = ("Start Download", port != nil, { [unowned self] in owner.startDownload() })
-        case .waiting(let left):
+        case .waiting(let secondsLeft):
             titleText = DownloadText.waitingTitle
-            detailText = DownloadText.waitingDetail(left)
+            detailText = DownloadText.waitingDetail(secondsLeft)
             primary = (state.cancelling ? "Cancelling…" : "Cancel", !state.cancelling, { [unowned self] in owner.cancelDownload() })
         case .downloading:
             titleText = DownloadText.downloadingTitle
@@ -205,10 +205,10 @@ final class DownloadWindow: Window {
         let s = { (v: Int) in scaled(v, self.dpi) }
         let m = s(24), w = rc.right - 2 * m
         var y = m
-        func place(_ h: HWND?, _ height: Int32, gap: Int32 = s(14)) {
+        func place(_ h: HWND?, _ height: Int32, gap: Int32? = nil) {
             guard IsWindowVisible(h) else { return }
             move(h, m, y, w, height)
-            y += height + gap
+            y += height + (gap ?? s(14))
         }
         func textOf(_ h: HWND?) -> String {
             var buffer = [WCHAR](repeating: 0, count: 2048)

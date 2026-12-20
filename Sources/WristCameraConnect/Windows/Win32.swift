@@ -358,9 +358,9 @@ enum Shell {
         return URL(fileURLWithPath: String(wideBuffer: path), isDirectory: true)
     }
 
-    static let pictures = GUID(Data1: 0x33E2_8130, Data2: 0x4E1E, Data3: 0x4676,
+    nonisolated(unsafe) static let pictures = GUID(Data1: 0x33E2_8130, Data2: 0x4E1E, Data3: 0x4676,
                                Data4: (0x83, 0x5A, 0x98, 0x39, 0x5C, 0x3B, 0xC3, 0xBB))
-    static let localAppData = GUID(Data1: 0xF1B3_2785, Data2: 0x6FBA, Data3: 0x4FCF,
+    nonisolated(unsafe) static let localAppData = GUID(Data1: 0xF1B3_2785, Data2: 0x6FBA, Data3: 0x4FCF,
                                    Data4: (0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91))
 }
 

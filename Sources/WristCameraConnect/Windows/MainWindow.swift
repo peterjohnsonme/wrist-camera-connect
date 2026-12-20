@@ -183,14 +183,14 @@ final class MainWindow: Window {
         layout()
     }
 
-    private static let dateFormat: DateFormatter = {
+    nonisolated(unsafe) private static let dateFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = .short
         return f
     }()
 
-    private static let longDateFormat: DateFormatter = {
+    nonisolated(unsafe) private static let longDateFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .full
         f.timeStyle = .short
@@ -235,7 +235,7 @@ final class MainWindow: Window {
                 ImageList_Add(imageList, bmp, nil)
                 DeleteObject(HGDIOBJ(bmp))
             }
-            var text = (p.photo.date.map(Self.dateFormat.string) ?? "No date").wide
+            var text = (p.photo.date.map { Self.dateFormat.string(from: $0) } ?? "No date").wide
             text.withUnsafeMutableBufferPointer { buf in
                 var item = LVITEMW()
                 item.mask = Win.LVIF_TEXT | Win.LVIF_IMAGE | Win.LVIF_PARAM
@@ -262,7 +262,7 @@ final class MainWindow: Window {
         preview.pixels = p.map { bgra($0.photo.grey()) }
         if let p {
             setText(photoTitle, p.photo.name.isEmpty ? "Untitled" : p.photo.name)
-            setText(photoDate, p.photo.date.map(Self.longDateFormat.string) ?? LibraryText.noDate)
+            setText(photoDate, p.photo.date.map { Self.longDateFormat.string(from: $0) } ?? LibraryText.noDate)
             setText(photoInfo, "Size: \(LibraryText.size)\r\nOn watch: Photo \(p.photo.index)\r\nDownloaded: \(Self.dateFormat.string(from: p.run.date))")
         } else {
             setText(photoTitle, "No Selection")

@@ -52,7 +52,7 @@ extension AdapterDiscovery {
 
 /// Read-only registry access.
 enum Registry {
-    static let localMachine = HKEY(bitPattern: UInt(0x8000_0002))
+    nonisolated(unsafe) static let localMachine = HKEY(bitPattern: UInt(0x8000_0002))
     private static let keyRead: REGSAM = 0x20019            // KEY_READ
 
     private static func open(_ root: HKEY?, _ path: String) -> HKEY? {
