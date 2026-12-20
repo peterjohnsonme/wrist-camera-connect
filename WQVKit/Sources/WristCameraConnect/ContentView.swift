@@ -77,6 +77,10 @@ struct ContentView: View {
             }
         }
         .onChange(of: sidebar) { selection = nil }
+        // A download cleared from the list (or deleted in Finder) can't stay selected.
+        .onChange(of: model.library.runs.map(\.id)) { _, ids in
+            if case .run(let id) = sidebar, !ids.contains(id) { sidebar = .all }
+        }
         .onAppear { model.openMainWindow = { [openWindow] in openWindow(id: "main") } }
         // Pick up anything changed in Finder while the app was in the background.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -142,12 +146,18 @@ struct Sidebar: View {
                                 Task { await model.photos.add(model.library.photos(in: run.id)) }
                             }
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([run.folder]) }
+                            Divider()
+                            Button("Remove from List") { model.library.clearFromList([run.id]) }
+                            Button("Clear Downloads List") { model.library.clearFromList(Set(model.library.runs.map(\.id))) }
                         }
                     }
                 }
             }
         }
         .listStyle(.sidebar)
+        .onDeleteCommand {
+            if case .run(let id) = selection { model.library.clearFromList([id]) }
+        }
     }
 }
 

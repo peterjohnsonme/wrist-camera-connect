@@ -101,10 +101,14 @@ struct LibraryPhoto: Identifiable, Hashable {
 @MainActor @Observable
 final class Library {
     let root: URL
+    /// Downloads shown in the sidebar's list: every download except those the user cleared.
     private(set) var runs: [DownloadRun] = []
     private(set) var all: [LibraryPhoto] = []          // every photo of every download
     private(set) var unique: [LibraryPhoto] = []       // de-duplicated, newest first
     @ObservationIgnored private var images: [String: CGImage] = [:]
+    /// Downloads cleared from the list. Their folders and photos stay; they're only hidden from
+    /// the Downloads list, and their photos still appear in All Photos.
+    @ObservationIgnored private var cleared = Set(UserDefaults.standard.stringArray(forKey: "clearedDownloads") ?? [])
 
     init(root: URL) {
         self.root = root
@@ -121,6 +125,17 @@ final class Library {
         let img = p.photo.cgImage()
         images[p.id] = img
         return img
+    }
+
+    /// Removes downloads from the Downloads list without touching their files or photos.
+    func clearFromList(_ ids: Set<String>) {
+        cleared.formUnion(ids)
+        saveCleared()
+        runs.removeAll { cleared.contains($0.id) }
+    }
+
+    private func saveCleared() {
+        UserDefaults.standard.set(cleared.sorted(), forKey: "clearedDownloads")
     }
 
     func reload() {
@@ -146,13 +161,19 @@ final class Library {
             }
         }
         runs.sort { $0.date > $1.date }
+        // Forget cleared downloads whose folders are gone, so the list stays tidy.
+        let existing = Set(runs.map(\.id))
+        if !cleared.isSubset(of: existing) {
+            cleared.formIntersection(existing)
+            saveCleared()
+        }
         var seen = Set<String>()
         var unique: [LibraryPhoto] = []
         for p in all.sorted(by: { $0.run.date > $1.run.date }) where seen.insert(p.contentKey).inserted {
             unique.append(p)
         }
         unique.sort { ($0.photo.date ?? .distantPast, $0.photo.index) > ($1.photo.date ?? .distantPast, $1.photo.index) }
-        self.runs = runs
+        self.runs = runs.filter { !cleared.contains($0.id) }
         self.all = all
         self.unique = unique
     }

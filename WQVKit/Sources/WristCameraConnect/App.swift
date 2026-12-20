@@ -81,6 +81,9 @@ struct AppCommands: Commands {
                 NSWorkspace.shared.open(model.library.root)
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
+            Divider()
+            Button("Clear Downloads List") { model.library.clearFromList(Set(model.library.runs.map(\.id))) }
+                .disabled(model.library.runs.isEmpty)
         }
         CommandGroup(replacing: .help) {
             Button("Acknowledgements") { openWindow(id: "acknowledgements") }
