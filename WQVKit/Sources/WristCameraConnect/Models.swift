@@ -28,6 +28,12 @@ final class AppModel {
     var showDownload = false
     /// Set by the main window; used to reopen it from the Dock or when quitting mid-download.
     @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// Downloads waiting for the user to confirm moving them to the Trash.
+    var removalRequest: Set<String>?
+
+    func requestRemoval(_ ids: Set<String>) {
+        if !ids.isEmpty { removalRequest = ids }
+    }
 }
 
 // MARK: - Adapter
@@ -155,6 +161,23 @@ final class Library {
         self.runs = runs
         self.all = all
         self.unique = unique
+    }
+
+    /// How many distinct photos would no longer be in the library if these downloads went:
+    /// photos that also exist in a download being kept don't count.
+    func photosLost(removing ids: Set<String>) -> Int {
+        let kept = Set(all.filter { !ids.contains($0.run.id) }.map(\.contentKey))
+        return Set(all.filter { ids.contains($0.run.id) }.map(\.contentKey)).subtracting(kept).count
+    }
+
+    /// Moves download folders to the Trash, so they can be put back from Finder. Only folders
+    /// of listed downloads, directly inside `root`, are touched.
+    func moveToTrash(_ ids: Set<String>) throws {
+        defer { reload() }
+        for run in runs where ids.contains(run.id) {
+            guard run.folder.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL else { continue }
+            try FileManager.default.trashItem(at: run.folder, resultingItemURL: nil)
+        }
     }
 
     private static func runDate(_ folder: URL) -> Date? {

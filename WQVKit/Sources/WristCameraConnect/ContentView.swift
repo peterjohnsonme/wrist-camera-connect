@@ -77,6 +77,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: sidebar) { selection = nil }
+        .removalConfirmation(sidebar: $sidebar)
         .onAppear { model.openMainWindow = { [openWindow] in openWindow(id: "main") } }
         // Pick up anything changed in Finder while the app was in the background.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -142,12 +143,20 @@ struct Sidebar: View {
                                 Task { await model.photos.add(model.library.photos(in: run.id)) }
                             }
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([run.folder]) }
+                            Divider()
+                            Button("Move to Trash…", role: .destructive) { model.requestRemoval([run.id]) }
+                            Button("Move All Downloads to Trash…", role: .destructive) {
+                                model.requestRemoval(Set(model.library.runs.map(\.id)))
+                            }
                         }
                     }
                 }
             }
         }
         .listStyle(.sidebar)
+        .onDeleteCommand {
+            if case .run(let id) = selection { model.requestRemoval([id]) }
+        }
     }
 }
 
@@ -300,5 +309,61 @@ struct PhotoInspector: View {
         } else {
             ContentUnavailableView("No Selection", systemImage: "photo", description: Text("Select a photo to see its details."))
         }
+    }
+}
+
+// MARK: - Removing downloads
+
+private struct RemovalConfirmation: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var sidebar: SidebarItem?
+
+    func body(content: Content) -> some View {
+        let ids = model.removalRequest ?? []
+        content.alert(title(ids), isPresented: Binding(
+            get: { model.removalRequest != nil },
+            set: { if !$0 { model.removalRequest = nil } }
+        )) {
+            Button("Move to Trash", role: .destructive) { remove(ids) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(message(ids))
+        }
+    }
+
+    private func title(_ ids: Set<String>) -> String {
+        ids.count == 1 ? "Move this download to the Trash?" : "Move all \(ids.count) downloads to the Trash?"
+    }
+
+    private func message(_ ids: Set<String>) -> String {
+        let library = model.library
+        let lost = library.photosLost(removing: ids)
+        let remaining = library.unique.count - lost
+        var s: String
+        if lost == 0 {
+            s = "Every photo in it is also in another download, so your library won't change."
+        } else if remaining == 0 {
+            s = "Your library will be empty."
+        } else {
+            s = "\(lost == 1 ? "1 photo" : "\(lost) photos") will no longer be in your library."
+        }
+        s += " You can put \(ids.count == 1 ? "the folder" : "the folders") back from the Trash in Finder."
+        s += " Photos you added to Apple Photos aren't affected."
+        return s
+    }
+
+    private func remove(_ ids: Set<String>) {
+        if case .run(let id) = sidebar, ids.contains(id) { sidebar = .all }
+        do {
+            try model.library.moveToTrash(ids)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+}
+
+extension View {
+    func removalConfirmation(sidebar: Binding<SidebarItem?>) -> some View {
+        modifier(RemovalConfirmation(sidebar: sidebar))
     }
 }
