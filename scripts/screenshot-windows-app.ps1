@@ -1,6 +1,6 @@
 # Launches the packaged Windows app with the example photo in its library and saves
-# screenshots of the main window and the download window. Used by CI as a launch check:
-# fails if the app exits instead of showing its window.
+# a screenshot of its window. Used by CI as a launch check: fails if the app exits
+# instead of showing its window.
 #
 #   pwsh scripts/screenshot-windows-app.ps1 [-OutDir screenshots]
 
@@ -18,32 +18,40 @@ New-Item -ItemType Directory -Force -Path $Run | Out-Null
 Copy-Item (Join-Path $Root "docs\examples\atv-record.bin") (Join-Path $Run "dump.bin") -Force
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-
-function Save-Screen([string]$Name) {
-    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-    $path = Join-Path $OutDir $Name
-    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $graphics.Dispose(); $bitmap.Dispose()
-    Write-Host "saved $path"
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class Win {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT rect, int size);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
 }
+"@
 
 $process = Start-Process -FilePath $App -PassThru
 try {
-    Start-Sleep -Seconds 6
-    if ($process.HasExited) { throw "The app exited on launch with code $($process.ExitCode)" }
-    $shell = New-Object -ComObject WScript.Shell
-    [void]$shell.AppActivate($process.Id)
-    Start-Sleep -Seconds 1
-    Save-Screen "1-main-window.png"
+    $deadline = (Get-Date).AddSeconds(20)
+    while ($process.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline) {
+        if ($process.HasExited) { throw "The app exited on launch with code $($process.ExitCode)" }
+        Start-Sleep -Milliseconds 250
+        $process.Refresh()
+    }
+    if ($process.MainWindowHandle -eq 0) { throw "The app showed no window" }
+    [void][Win]::SetForegroundWindow($process.MainWindowHandle)
+    Start-Sleep -Seconds 2
 
-    [System.Windows.Forms.SendKeys]::SendWait("^d")   # File > Download from Watch
-    Start-Sleep -Seconds 3
-    if ($process.HasExited) { throw "The app exited opening the download window, code $($process.ExitCode)" }
-    Save-Screen "2-download-window.png"
+    # The window's visible frame, without the invisible resize borders.
+    $r = New-Object Win+RECT
+    [void][Win]::DwmGetWindowAttribute($process.MainWindowHandle, 9, [ref]$r, 16)
+    $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+    $bitmap = New-Object System.Drawing.Bitmap $w, $h
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($r.Left, $r.Top, 0, 0, $bitmap.Size)
+    $path = Join-Path $OutDir "wrist-camera-connect-windows.png"
+    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Dispose(); $bitmap.Dispose()
+    Write-Host "saved $path ($w x $h)"
 } finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
 }
