@@ -28,12 +28,6 @@ final class AppModel {
     var showDownload = false
     /// Set by the main window; used to reopen it from the Dock or when quitting mid-download.
     @ObservationIgnored var openMainWindow: (() -> Void)?
-    /// Downloads waiting for the user to confirm moving them to the Trash.
-    var removalRequest: Set<String>?
-
-    func requestRemoval(_ ids: Set<String>) {
-        if !ids.isEmpty { removalRequest = ids }
-    }
 }
 
 // MARK: - Adapter
@@ -107,10 +101,14 @@ struct LibraryPhoto: Identifiable, Hashable {
 @MainActor @Observable
 final class Library {
     let root: URL
+    /// Downloads shown in the sidebar's list: every download except those the user cleared.
     private(set) var runs: [DownloadRun] = []
     private(set) var all: [LibraryPhoto] = []          // every photo of every download
     private(set) var unique: [LibraryPhoto] = []       // de-duplicated, newest first
     @ObservationIgnored private var images: [String: CGImage] = [:]
+    /// Downloads cleared from the list. Their folders and photos stay; they're only hidden from
+    /// the Downloads list, and their photos still appear in All Photos.
+    @ObservationIgnored private var cleared = Set(UserDefaults.standard.stringArray(forKey: "clearedDownloads") ?? [])
 
     init(root: URL) {
         self.root = root
@@ -127,6 +125,17 @@ final class Library {
         let img = p.photo.cgImage()
         images[p.id] = img
         return img
+    }
+
+    /// Removes downloads from the Downloads list without touching their files or photos.
+    func clearFromList(_ ids: Set<String>) {
+        cleared.formUnion(ids)
+        saveCleared()
+        runs.removeAll { cleared.contains($0.id) }
+    }
+
+    private func saveCleared() {
+        UserDefaults.standard.set(cleared.sorted(), forKey: "clearedDownloads")
     }
 
     func reload() {
@@ -152,32 +161,21 @@ final class Library {
             }
         }
         runs.sort { $0.date > $1.date }
+        // Forget cleared downloads whose folders are gone, so the list stays tidy.
+        let existing = Set(runs.map(\.id))
+        if !cleared.isSubset(of: existing) {
+            cleared.formIntersection(existing)
+            saveCleared()
+        }
         var seen = Set<String>()
         var unique: [LibraryPhoto] = []
         for p in all.sorted(by: { $0.run.date > $1.run.date }) where seen.insert(p.contentKey).inserted {
             unique.append(p)
         }
         unique.sort { ($0.photo.date ?? .distantPast, $0.photo.index) > ($1.photo.date ?? .distantPast, $1.photo.index) }
-        self.runs = runs
+        self.runs = runs.filter { !cleared.contains($0.id) }
         self.all = all
         self.unique = unique
-    }
-
-    /// How many distinct photos would no longer be in the library if these downloads went:
-    /// photos that also exist in a download being kept don't count.
-    func photosLost(removing ids: Set<String>) -> Int {
-        let kept = Set(all.filter { !ids.contains($0.run.id) }.map(\.contentKey))
-        return Set(all.filter { ids.contains($0.run.id) }.map(\.contentKey)).subtracting(kept).count
-    }
-
-    /// Moves download folders to the Trash, so they can be put back from Finder. Only folders
-    /// of listed downloads, directly inside `root`, are touched.
-    func moveToTrash(_ ids: Set<String>) throws {
-        defer { reload() }
-        for run in runs where ids.contains(run.id) {
-            guard run.folder.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL else { continue }
-            try FileManager.default.trashItem(at: run.folder, resultingItemURL: nil)
-        }
     }
 
     private static func runDate(_ folder: URL) -> Date? {
