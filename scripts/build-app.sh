@@ -8,8 +8,8 @@ CONFIG=${1:-release}
 NAME="Wrist Camera Connect"          # display name: change here and in AppInfo.name
 EXECUTABLE="WristCameraConnect"
 BUNDLE_ID="local.WristCameraConnect" # placeholder until there's a real identifier
-VERSION="0.1.1"
-BUILD="2"                            # increase with every release
+VERSION="0.1.2"
+BUILD="3"                            # increase with every release
 
 ROOT=${0:A:h:h}
 cd "$ROOT/WQVKit"
