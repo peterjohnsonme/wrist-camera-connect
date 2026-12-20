@@ -9,15 +9,91 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  macos:
+    name: macOS
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
       - name: Swift version
         run: swift --version
       - name: Build the app and command-line tool
-        working-directory: WQVKit
         run: swift build --product WristCameraConnect && swift build --product wqv
       - name: Run tests
-        working-directory: WQVKit
+        run: swift test
+      - name: Build the .app bundle as a release would (Apple silicon and Intel)
+        run: scripts/build-macos-app.sh release
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - uses: compnerd/gha-setup-swift@v0.5.1
+        with:
+          swift-version: swift-6.3.3-release
+          swift-build: 6.3.3-RELEASE
+      - name: Swift version
+        run: swift --version
+      - name: Build the app and command-line tool
+        run: swift build --product WristCameraConnect && swift build --product wqv
+      - name: Run tests
+        run: swift test
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Package the app and installer
+        shell: pwsh
+        run: scripts/build-windows-app.ps1 -Installer
+      - name: Smoke test the packaged command-line tool
+        shell: pwsh
+        run: |
+          & "dist/Wrist Camera Connect/wqv.exe" ports
+          & "dist/Wrist Camera Connect/wqv.exe" decode docs/examples/atv-record.bin --out decoded
+          if (-not (Test-Path "decoded/001 20261219-0000 untitled.png")) { throw "decode produced no PNG" }
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP "Wrist Camera Connect"
+          $log = Join-Path $env:RUNNER_TEMP "setup.log"
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$dir`" /LOG=`"$log`""
+          if ($p.ExitCode -ne 0) { Get-Content $log; throw "setup exited with $($p.ExitCode)" }
+          if (-not (Test-Path "$dir/Wrist Camera Connect.exe")) { Get-Content $log; throw "setup installed no app" }
+          Get-ChildItem $dir | Format-Table Name, Length
+      - name: Launch the installed app and take a screenshot
+        shell: pwsh
+        run: scripts/screenshot-windows-app.ps1 -OutDir screenshots -App "$env:RUNNER_TEMP/Wrist Camera Connect/Wrist Camera Connect.exe"
+      - name: Uninstall silently
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "Wrist Camera Connect"
+          Start-Process "$dir/unins000.exe" -Wait -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+          # The uninstaller finishes from a copy of itself, so wait for the app to go.
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path "$dir/Wrist Camera Connect.exe") -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+          if (Test-Path "$dir/Wrist Camera Connect.exe") { throw "uninstall left the app behind" }
+          $photos = Join-Path ([Environment]::GetFolderPath("MyPictures")) "Wrist Camera Connect"
+          if (-not (Test-Path $photos)) { throw "uninstall removed the photos" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WristCameraConnect-windows-x64
+          path: dist/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WristCameraConnect-windows-x64-setup
+          path: dist/*-setup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: screenshots/
+
+  linux:
+    name: Linux (library and command-line tool)
+    runs-on: ubuntu-24.04
+    container: swift:6.3-noble
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: swift build
+      - name: Run tests
         run: swift test

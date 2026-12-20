@@ -58,10 +58,14 @@ No code from these projects is included. Their documentation informed our hardwa
 
 ## This project
 
-`WQVKit/` (the Swift library behind the Mac app) was tested against a real
+`Sources/WQVKit/` (the Swift library behind the Mac and Windows apps) was tested against a real
 WQV-1 with Casio's PAD-2 serial IR adapter and an FTDI USB-to-RS-232 cable on macOS. Its
 downloads were byte-for-byte identical to Open WQV Link's from the same watch. WQVKit uses only
-Apple's frameworks (Foundation, IOKit, ImageIO, Photos).
+the Swift standard library, Foundation and each system's own APIs (IOKit on macOS, the Win32 API
+on Windows); its PNG encoder and SHA-256 are its own. The Mac app also uses Apple's Photos
+framework. The Windows build ships the Swift runtime (Apache License 2.0 with Runtime Library
+Exception) and Microsoft's redistributable Visual C++ runtime beside the app. The Windows
+installer is made with Inno Setup, by Jordan Russell and Martijn Laan.
 
 ## Trademarks
 

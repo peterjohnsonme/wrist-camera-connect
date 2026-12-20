@@ -597,10 +597,10 @@ The Swift package in this repository implements this document.
 
 | Topic | File |
 |---|---|
-| Framing, checksum, transparency, reception, sequence numbers ([3](#3-framing), [6.7](#67-data-transfer), [6.8](#68-end-of-transfer)) | [`WQVKit/Sources/WQVKit/Framing.swift`](../WQVKit/Sources/WQVKit/Framing.swift) |
-| Procedures, timers, retransmission ([6](#6-procedures), [7](#7-timers-and-error-recovery)) | [`WQVKit/Sources/WQVKit/Session.swift`](../WQVKit/Sources/WQVKit/Session.swift) |
-| Records and pixels ([8](#8-photo-record-format)) | [`WQVKit/Sources/WQVKit/Photo.swift`](../WQVKit/Sources/WQVKit/Photo.swift) |
-| A simulated watch for testing | [`WQVKit/Tests/WQVKitTests/FakeWatch.swift`](../WQVKit/Tests/WQVKitTests/FakeWatch.swift) |
+| Framing, checksum, transparency, reception, sequence numbers ([3](#3-framing), [6.7](#67-data-transfer), [6.8](#68-end-of-transfer)) | [`Sources/WQVKit/Framing.swift`](../Sources/WQVKit/Framing.swift) |
+| Procedures, timers, retransmission ([6](#6-procedures), [7](#7-timers-and-error-recovery)) | [`Sources/WQVKit/Session.swift`](../Sources/WQVKit/Session.swift) |
+| Records and pixels ([8](#8-photo-record-format)) | [`Sources/WQVKit/Photo.swift`](../Sources/WQVKit/Photo.swift) |
+| A simulated watch for testing | [`Tests/WQVTestSupport/FakeWatch.swift`](../Tests/WQVTestSupport/FakeWatch.swift) |
 
 The test vectors in Appendix B are checked by the package's tests. Every download made with the app
 or the `wqv` command-line tool saves a `session.log` in the format of Appendix A.
