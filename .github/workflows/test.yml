@@ -47,10 +47,18 @@ jobs:
           & "dist/Wrist Camera Connect/wqv.exe" ports
           & "dist/Wrist Camera Connect/wqv.exe" decode docs/examples/atv-record.bin --out decoded
           if (-not (Test-Path "decoded/001 20261219-0000 untitled.png")) { throw "decode produced no PNG" }
+      - name: Launch the app and take screenshots
+        shell: pwsh
+        run: scripts/screenshot-windows-app.ps1 -OutDir screenshots
       - uses: actions/upload-artifact@v4
         with:
           name: WristCameraConnect-windows-x64
           path: dist/*.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: screenshots/
 
   linux:
     name: Linux (library and command-line tool)
