@@ -203,7 +203,7 @@ public enum LibraryText {
     public static let emptyDetail = "Connect your infrared adapter, set the watch to IR → COM → PC, and download its photos."
     public static func count(_ n: Int) -> String { n == 1 ? "1 photo" : "\(n) photos" }
     public static func runSummary(_ run: DownloadRun) -> String {
-        run.isPartial ? "\(run.photoCount) photos · incomplete" : "\(run.photoCount) photos"
+        run.isPartial ? "\(count(run.photoCount)) · incomplete" : count(run.photoCount)
     }
     public static let size = "120 × 120, 16 greys"
     public static let noDate = "The watch recorded no valid date"

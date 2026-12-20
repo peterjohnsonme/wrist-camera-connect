@@ -139,6 +139,15 @@ func runDownload(_ watch: FakeWatch, root: URL, cancelAfter: Int? = nil) -> (Dow
         #expect(direct.technicalSummary == "COM3 · USB 0403:6001")
     }
 
+    @Test func runSummaryCountsPhotos() {
+        func run(_ n: Int, partial: Bool = false) -> DownloadRun {
+            DownloadRun(id: "r", folder: URL(fileURLWithPath: "/r"), date: Date(), photoCount: n, isPartial: partial)
+        }
+        #expect(LibraryText.runSummary(run(1)) == "1 photo")
+        #expect(LibraryText.runSummary(run(3)) == "3 photos")
+        #expect(LibraryText.runSummary(run(1, partial: true)) == "1 photo · incomplete")
+    }
+
     @Test func downloadWording() {
         #expect(DownloadText.time(125) == "2:05")
         #expect(DownloadText.cancelledDetail(saved: 0) == "Nothing was saved.")
