@@ -156,7 +156,7 @@ Playwright's Chromium).
 ### Releasing
 
 1. Set the new `version` (and `build`) in `Sources/WristCameraConnectCore/AppInfo.swift` and merge.
-2. Tag that commit with the version and push the tag: `git tag v0.1.2 && git push origin v0.1.2`.
+2. Tag that commit with the version and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
 3. The *Release* workflow checks the tag matches `AppInfo.swift`, builds the Mac app (Apple
    silicon and Intel), the Windows zip and the Windows installer, and attaches them to a
    **draft** GitHub release with generated notes.
