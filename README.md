@@ -103,12 +103,17 @@ You need the [Swift toolchain for Windows](https://www.swift.org/install/windows
 for example `winget install Swift.Toolchain`), which brings the Visual Studio build tools it needs.
 
 ```powershell
-scripts\build-windows-app.ps1    # builds dist\Wrist Camera Connect\ and a .zip of it
+scripts\build-windows-app.ps1               # builds dist\Wrist Camera Connect\ and a .zip of it
+scripts\build-windows-app.ps1 -Installer    # also builds the installer (needs Inno Setup 6)
 & "dist\Wrist Camera Connect\Wrist Camera Connect.exe"
 ```
 
-The folder holds the app, the `wqv` tool and the Swift runtime, so it runs on PCs without Swift
-installed. Every pull request also builds it on GitHub Actions: the zip is attached to the run.
+The folder holds the app, the `wqv` tool, the Swift runtime and the Visual C++ runtime, so it
+runs on PCs without Swift installed. The installer, made with [Inno Setup](https://jrsoftware.org/isinfo.php)
+from `packaging/windows/installer.iss`, installs it for the current user without an admin prompt
+(in `%LOCALAPPDATA%\Programs`), adds it to the Start menu and to *Settings → Apps* for
+uninstalling, and leaves the photos in Pictures alone. Every pull request builds both on GitHub
+Actions, installs and uninstalls the installer, and attaches the zip and the installer to the run.
 The app isn't code-signed, so Windows SmartScreen asks before running it the first time.
 
 ### Repository layout
@@ -133,6 +138,7 @@ Tests/
   WQVTestSupport/             a simulated watch, shared by the tests
 docs/PROTOCOL.md              the WQV-1 protocol, with real byte examples
 docs/examples/                a real photo record and the image it decodes to
+packaging/windows/            the Inno Setup script for the Windows installer
 scripts/                      build-macos-app.sh and build-windows-app.ps1 package the apps
 ```
 

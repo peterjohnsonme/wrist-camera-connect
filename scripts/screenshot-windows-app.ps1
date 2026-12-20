@@ -2,14 +2,16 @@
 # a screenshot of its window. Used by CI as a launch check: fails if the app exits
 # instead of showing its window.
 #
-#   pwsh scripts/screenshot-windows-app.ps1 [-OutDir screenshots]
+#   pwsh scripts/screenshot-windows-app.ps1 [-OutDir screenshots] [-App <path to the .exe>]
+#
+# -App defaults to the build in dist\; CI also points it at the installed copy.
 
-param([string]$OutDir = "screenshots")
+param([string]$OutDir = "screenshots", [string]$App = "")
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$App = Join-Path $Root "dist\Wrist Camera Connect\Wrist Camera Connect.exe"
-if (-not (Test-Path $App)) { throw "Build the app first: scripts/build-windows-app.ps1" }
+if (-not $App) { $App = Join-Path $Root "dist\Wrist Camera Connect\Wrist Camera Connect.exe" }
+if (-not (Test-Path $App)) { throw "No app at $App. Build it first: scripts/build-windows-app.ps1" }
 
 # One download run holding the example recording from docs/examples.
 $Library = Join-Path ([Environment]::GetFolderPath("MyPictures")) "Wrist Camera Connect"

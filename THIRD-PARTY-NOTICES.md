@@ -64,7 +64,8 @@ downloads were byte-for-byte identical to Open WQV Link's from the same watch. W
 the Swift standard library, Foundation and each system's own APIs (IOKit on macOS, the Win32 API
 on Windows); its PNG encoder and SHA-256 are its own. The Mac app also uses Apple's Photos
 framework. The Windows build ships the Swift runtime (Apache License 2.0 with Runtime Library
-Exception) beside the app.
+Exception) and Microsoft's redistributable Visual C++ runtime beside the app. The Windows
+installer is made with Inno Setup, by Jordan Russell and Martijn Laan.
 
 ## Trademarks
 
