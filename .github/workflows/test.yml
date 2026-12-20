@@ -20,8 +20,8 @@ jobs:
         run: swift build --product WristCameraConnect && swift build --product wqv
       - name: Run tests
         run: swift test
-      - name: Build the .app bundle
-        run: scripts/build-macos-app.sh debug
+      - name: Build the .app bundle as a release would (Apple silicon and Intel)
+        run: scripts/build-macos-app.sh release
 
   windows:
     name: Windows

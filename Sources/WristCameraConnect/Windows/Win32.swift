@@ -415,6 +415,11 @@ class Window {
             wc.hCursor = LoadCursorW(nil, UnsafePointer<WCHAR>(bitPattern: 32512))   // IDC_ARROW
             wc.hIcon = LoadIconW(GetModuleHandleW(nil), UnsafePointer<WCHAR>(bitPattern: 1))
                 ?? LoadIconW(nil, UnsafePointer<WCHAR>(bitPattern: 32512))         // IDI_APPLICATION
+            // The title bar's small icon, at its own size: the 16-pixel artwork, not a shrunk 32.
+            if let small = LoadImageW(GetModuleHandleW(nil), UnsafePointer<WCHAR>(bitPattern: 1), 1,   // IMAGE_ICON
+                                      GetSystemMetrics(49), GetSystemMetrics(50), 0) {         // SM_CXSMICON, SM_CYSMICON
+                wc.hIconSm = HICON(OpaquePointer(small))
+            }
             wc.hbrBackground = GetSysColorBrush(Win.COLOR_WINDOW)
             wc.lpszClassName = name
             _ = RegisterClassExW(&wc)

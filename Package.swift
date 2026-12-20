@@ -23,7 +23,9 @@ let package = Package(
             dependencies: ["WQVKit", "WristCameraConnectCore"],
             linkerSettings: [
                 // A windowed app: no console window, but still started through main().
-                .unsafeFlags(["-Xlinker", "/SUBSYSTEM:WINDOWS", "-Xlinker", "/ENTRY:mainCRTStartup"],
+                // The app icon, as a compiled resource (scripts/make-icons.mjs makes it).
+                .unsafeFlags(["-Xlinker", "/SUBSYSTEM:WINDOWS", "-Xlinker", "/ENTRY:mainCRTStartup",
+                              "-Xlinker", Context.packageDirectory + "/assets/AppIcon.res"],
                              .when(platforms: [.windows])),
                 .linkedLibrary("comctl32", .when(platforms: [.windows])),
                 .linkedLibrary("comdlg32", .when(platforms: [.windows])),

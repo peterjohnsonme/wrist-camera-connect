@@ -138,14 +138,33 @@ Tests/
   WQVTestSupport/             a simulated watch, shared by the tests
 docs/PROTOCOL.md              the WQV-1 protocol, with real byte examples
 docs/examples/                a real photo record and the image it decodes to
+assets/                       the app icon: .icns for the Mac, .ico and .res for Windows
 packaging/windows/            the Inno Setup script for the Windows installer
-scripts/                      build-macos-app.sh and build-windows-app.ps1 package the apps
+scripts/                      build-macos-app.sh and build-windows-app.ps1 package the apps;
+                              make-icons.mjs draws the icon and writes assets/
 ```
 
 Everything except the user interface is shared. The Windows app uses only Swift and Windows' own
 APIs, with no third-party frameworks, the same way the Mac app uses only Apple's. The version
 number lives in `Sources/WristCameraConnectCore/AppInfo.swift`, and both build scripts read it
 from there.
+
+The icon is drawn in code by `scripts/make-icons.mjs`, which writes every icon file in `assets/`.
+To change it, edit the drawing there and run `node scripts/make-icons.mjs` (it needs Node and
+Playwright's Chromium).
+
+### Releasing
+
+1. Set the new `version` (and `build`) in `Sources/WristCameraConnectCore/AppInfo.swift` and merge.
+2. Tag that commit with the version and push the tag: `git tag v0.1.2 && git push origin v0.1.2`.
+3. The *Release* workflow checks the tag matches `AppInfo.swift`, builds the Mac app (Apple
+   silicon and Intel), the Windows zip and the Windows installer, and attaches them to a
+   **draft** GitHub release with generated notes.
+4. Check the draft on GitHub, edit the notes, and publish it.
+
+Neither app is signed by a paid certificate yet: macOS asks people to allow the app in
+*System Settings → Privacy & Security* the first time, and Windows SmartScreen asks them to
+choose *More info → Run anyway*.
 
 ### Tests
 

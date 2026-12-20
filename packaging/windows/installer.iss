@@ -39,6 +39,7 @@ MinVersion=10.0
 WizardStyle=modern
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}
+SetupIconFile=..\..\assets\AppIcon.ico
 OutputDir={#OutputDir}
 OutputBaseFilename=WristCameraConnect-{#AppVersion}-windows-x64-setup
 Compression=lzma2/max
