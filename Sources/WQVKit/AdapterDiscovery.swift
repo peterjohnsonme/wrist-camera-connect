@@ -65,7 +65,7 @@ public enum AdapterDiscovery {
         guard digits > 0 else { return path }
         let stem = path.dropLast(digits)
         let number = path.suffix(digits)
-        return stem + String(repeating: "0", count: max(0, 6 - digits)) + number
+        return String(stem) + String(repeating: "0", count: max(0, 6 - digits)) + String(number)
     }
 
     /// macOS location IDs: bus in the top byte, then one nibble per port along the path.

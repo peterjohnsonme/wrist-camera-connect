@@ -183,14 +183,14 @@ final class MainWindow: Window {
         layout()
     }
 
-    nonisolated(unsafe) private static let dateFormat: DateFormatter = {
+    private static let dateFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = .short
         return f
     }()
 
-    nonisolated(unsafe) private static let longDateFormat: DateFormatter = {
+    private static let longDateFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .full
         f.timeStyle = .short
