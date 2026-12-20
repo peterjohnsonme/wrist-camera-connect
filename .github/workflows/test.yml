@@ -9,15 +9,56 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  macos:
+    name: macOS
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
       - name: Swift version
         run: swift --version
       - name: Build the app and command-line tool
-        working-directory: WQVKit
         run: swift build --product WristCameraConnect && swift build --product wqv
       - name: Run tests
-        working-directory: WQVKit
+        run: swift test
+      - name: Build the .app bundle
+        run: scripts/build-macos-app.sh debug
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - uses: compnerd/gha-setup-swift@v0.5.1
+        with:
+          swift-version: swift-6.3.3-release
+          swift-build: 6.3.3-RELEASE
+      - name: Swift version
+        run: swift --version
+      - name: Build the app and command-line tool
+        run: swift build --product WristCameraConnect && swift build --product wqv
+      - name: Run tests
+        run: swift test
+      - name: Package the app
+        shell: pwsh
+        run: scripts/build-windows-app.ps1
+      - name: Smoke test the packaged command-line tool
+        shell: pwsh
+        run: |
+          & "dist/Wrist Camera Connect/wqv.exe" ports
+          & "dist/Wrist Camera Connect/wqv.exe" decode docs/examples/atv-record.bin --out decoded
+          if (-not (Test-Path "decoded/001 20261219-0000 untitled.png")) { throw "decode produced no PNG" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WristCameraConnect-windows-x64
+          path: dist/*.zip
+
+  linux:
+    name: Linux (library and command-line tool)
+    runs-on: ubuntu-24.04
+    container: swift:6.3-noble
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: swift build
+      - name: Run tests
         run: swift test

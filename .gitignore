@@ -6,8 +6,11 @@ wqv-logs/
 
 # Build output
 dist/
-WQVKit/.build/
-WQVKit/.swiftpm/
+.build/
+.swiftpm/
 
 # macOS
 .DS_Store
+
+# Windows
+Thumbs.db
