@@ -70,6 +70,10 @@ try {
     $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $graphics.Dispose(); $bitmap.Dispose()
     Write-Host "saved $path ($w x $h)"
+    # Also in the log, for readers that can fetch logs but not artifacts.
+    Write-Host "::group::Screenshot as base64 PNG"
+    Write-Host ("screenshot-png-base64:" + [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)))
+    Write-Host "::endgroup::"
 } catch {
     Show-CrashStack
     throw
