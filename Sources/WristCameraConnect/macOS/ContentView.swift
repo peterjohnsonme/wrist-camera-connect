@@ -30,28 +30,34 @@ struct ContentView: View {
             Sidebar(selection: $sidebar)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
-            Gallery(photos: photos, selection: $selection, size: thumbnailSize, onDownload: { model.showDownload = true })
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !photos.isEmpty {
-                        HStack {
-                            Spacer()
-                            Image(systemName: "photo").imageScale(.small).foregroundStyle(.secondary)
-                            Slider(value: $thumbnailSize, in: 96...360)
-                                .frame(width: 160)
-                                .help("Thumbnail size")
-                            Image(systemName: "photo").imageScale(.large).foregroundStyle(.secondary)
+            // A plain column rather than .inspector: on macOS 27 the inspector's content took
+            // clicks at the wrong place (the bottom button in it couldn't be pressed).
+            HStack(spacing: 0) {
+                Gallery(photos: photos, selection: $selection, size: thumbnailSize, onDownload: { model.showDownload = true })
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if !photos.isEmpty {
+                            HStack {
+                                Spacer()
+                                Image(systemName: "photo").imageScale(.small).foregroundStyle(.secondary)
+                                Slider(value: $thumbnailSize, in: 96...360)
+                                    .frame(width: 160)
+                                    .help("Thumbnail size")
+                                Image(systemName: "photo").imageScale(.large).foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(.bar)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(.bar)
                     }
+                if showInspector {
+                    Divider()
+                    PhotoInspector(photo: selected)
+                        .frame(width: 300)
+                        .transition(.move(edge: .trailing))
                 }
-                .navigationTitle(title)
-                .navigationSubtitle(subtitle)
-        }
-        .inspector(isPresented: $showInspector) {
-            PhotoInspector(photo: selected)
-                .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
+            }
+            .navigationTitle(title)
+            .navigationSubtitle(subtitle)
         }
         .toolbar {
             ToolbarItem(placement: .navigation) { AdapterBadge() }
@@ -66,7 +72,7 @@ struct ContentView: View {
                 .help("Download every photo from the watch")
                 .keyboardShortcut("d", modifiers: .command)
                 Button {
-                    showInspector.toggle()
+                    withAnimation { showInspector.toggle() }
                 } label: {
                     Label("Info", systemImage: "sidebar.trailing")
                 }
@@ -146,7 +152,7 @@ struct Sidebar: View {
                             Button("Add All to Photos") {
                                 Task { await model.photos.add(model.library.photos(in: run.id)) }
                             }
-                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([run.folder]) }
+                            Button("Show in Finder") { Finder.reveal([run.folder]) }
                             Divider()
                             Button("Remove from List") { model.library.clearFromList([run.id]) }
                             Button("Clear Downloads List") { model.library.clearFromList(Set(model.library.runs.map(\.id))) }
@@ -259,7 +265,11 @@ struct PhotoActions: View {
             Label("Export…", systemImage: "square.and.arrow.up")
         }
         if let url = photo.pngURL {
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            Button {
+                Finder.reveal([url])
+            } label: {
+                Label("Show in Finder", systemImage: "folder")
+            }
         }
     }
 }

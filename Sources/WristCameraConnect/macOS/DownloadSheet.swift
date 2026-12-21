@@ -58,7 +58,7 @@ struct DownloadSheet: View {
         HStack {
             if case .failed(_, _, let folder?) = download.phase {
                 Button("Show Log") {
-                    NSWorkspace.shared.activateFileViewerSelecting([folder.appendingPathComponent("session.log")])
+                    Finder.reveal([folder.appendingPathComponent("session.log")])
                 }
             }
             Spacer()

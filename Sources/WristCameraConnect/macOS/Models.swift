@@ -13,6 +13,23 @@ extension AppInfo {
     }
 }
 
+/// Opens Finder windows. Since macOS 14, apps take turns being active: unless this app hands
+/// over first, Finder opens its window behind ours and it looks as if nothing happened.
+@MainActor
+enum Finder {
+    /// A Finder window with these files or folders selected.
+    static func reveal(_ urls: [URL]) {
+        NSApplication.shared.yieldActivation(toApplicationWithBundleIdentifier: "com.apple.finder")
+        NSWorkspace.shared.activateFileViewerSelecting(urls)
+    }
+
+    /// A Finder window showing this folder's contents.
+    static func open(_ folder: URL) {
+        NSApplication.shared.yieldActivation(toApplicationWithBundleIdentifier: "com.apple.finder")
+        NSWorkspace.shared.open(folder)
+    }
+}
+
 @MainActor @Observable
 final class AppModel {
     let adapters = AdapterMonitor()
