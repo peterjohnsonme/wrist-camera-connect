@@ -156,11 +156,13 @@ Playwright's Chromium).
 ### Releasing
 
 1. Set the new `version` (and `build`) in `Sources/WristCameraConnectCore/AppInfo.swift` and merge.
-2. Tag that commit with the version and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
-3. The *Release* workflow checks the tag matches `AppInfo.swift`, builds the Mac app (Apple
-   silicon and Intel), the Windows zip and the Windows installer, and attaches them to a
-   **draft** GitHub release with generated notes.
-4. Check the draft on GitHub, edit the notes, and publish it.
+2. Start the *Release* workflow: on GitHub, *Actions → Release → Run workflow* on `main`, or
+   push a tag with the version yourself: `git tag v0.2.0 && git push origin v0.2.0`.
+3. The workflow checks the version (a run from `main` stops if that version was already
+   released), builds the Mac app (Apple silicon and Intel), the Windows zip and the Windows
+   installer, and attaches them to a **draft** GitHub release with generated notes.
+4. Check the draft on GitHub, edit the notes, and publish it. Publishing creates the tag when
+   the run was started from `main`.
 
 Neither app is signed by a paid certificate yet: macOS asks people to allow the app in
 *System Settings → Privacy & Security* the first time, and Windows SmartScreen asks them to

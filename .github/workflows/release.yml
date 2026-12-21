@@ -1,31 +1,54 @@
 name: Release
 
-# Push a tag named after the version in AppInfo.swift (v0.2.0 for 0.2.0) to build the Mac
-# and Windows apps and attach them to a draft GitHub release. Publish the draft by hand
-# once it looks right.
+# Builds the Mac and Windows apps and attaches them to a draft GitHub release, for the
+# version in AppInfo.swift. Publish the draft by hand once it looks right. Start it either way:
+#   - Actions > Release > Run workflow, on main. The tag (v0.2.0 for 0.2.0) is made on that
+#     commit when the draft is published.
+#   - or push that tag yourself: git tag v0.2.0 && git push origin v0.2.0
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   version:
-    name: Check the tag matches the app's version
+    name: Check the version
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
       - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/WristCameraConnectCore/AppInfo.swift)
-          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match AppInfo.version ($VERSION)"
-            exit 1
+          TAG="v$VERSION"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$TAG" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME doesn't match AppInfo.version ($VERSION)"
+              exit 1
+            fi
+          else
+            if [ "$GITHUB_REF_NAME" != main ]; then
+              echo "::error::Run the release from main, not $GITHUB_REF_NAME"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+              echo "::error::$TAG already exists: set a new version in AppInfo.swift first"
+              exit 1
+            fi
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::There is already a release for $TAG"
+              exit 1
+            fi
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   macos:
     name: Mac app
@@ -78,7 +101,10 @@ jobs:
       - name: Create a draft release with the files
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           ls -l dist
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft \
-            --title "Wrist Camera Connect ${{ needs.version.outputs.version }}" --generate-notes
+          # --target is the commit the tag goes on when it doesn't exist yet (a run from main).
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Wrist Camera Connect $VERSION" --generate-notes
