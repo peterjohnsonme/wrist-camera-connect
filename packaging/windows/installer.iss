@@ -1,6 +1,6 @@
 ; Inno Setup script for the Windows installer. scripts\build-windows-app.ps1 -Installer
 ; compiles it after building dist\Wrist Camera Connect\, passing the version and folders:
-;   ISCC /DAppVersion=0.2.1 /DSourceDir=<app folder> /DOutputDir=<dist> installer.iss
+;   ISCC /DAppVersion=0.2.2 /DSourceDir=<app folder> /DOutputDir=<dist> installer.iss
 ;
 ; Installs for the current user by default (no admin prompt), into
 ; %LOCALAPPDATA%\Programs\Wrist Camera Connect; the setup offers all users too.

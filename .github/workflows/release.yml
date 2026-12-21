@@ -2,9 +2,9 @@ name: Release
 
 # Builds the Mac and Windows apps and attaches them to a draft GitHub release, for the
 # version in AppInfo.swift. Publish the draft by hand once it looks right. Start it either way:
-#   - Actions > Release > Run workflow, on main. The tag (v0.2.1 for 0.2.1) is made on that
+#   - Actions > Release > Run workflow, on main. The tag (v0.2.2 for 0.2.2) is made on that
 #     commit when the draft is published.
-#   - or push that tag yourself: git tag v0.2.1 && git push origin v0.2.1
+#   - or push that tag yourself: git tag v0.2.2 && git push origin v0.2.2
 on:
   push:
     tags: ['v*']
@@ -20,6 +20,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      skip: ${{ steps.version.outputs.skip }}
     steps:
       - uses: actions/checkout@v5
       - id: version
@@ -32,6 +33,13 @@ jobs:
             if [ "$TAG" != "$GITHUB_REF_NAME" ]; then
               echo "::error::Tag $GITHUB_REF_NAME doesn't match AppInfo.version ($VERSION)"
               exit 1
+            fi
+            # Publishing a draft creates its tag, and that push lands here: the release
+            # already exists, so there is nothing to build.
+            if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+              echo "$TAG is already released: nothing to do"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
           else
             if [ "$GITHUB_REF_NAME" != main ]; then
@@ -53,6 +61,7 @@ jobs:
   macos:
     name: Mac app
     needs: version
+    if: needs.version.outputs.skip != 'true'
     # Build with the newest SDK. A Mac app built against an older SDK runs SwiftUI in a
     # compatibility mode on newer macOS: built on macos-15 (SDK 15.5), the photo buttons
     # (Add to Photos, Export, Show in Finder) did nothing on macOS 27.
@@ -76,6 +85,7 @@ jobs:
   windows:
     name: Windows app and installer
     needs: version
+    if: needs.version.outputs.skip != 'true'
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
