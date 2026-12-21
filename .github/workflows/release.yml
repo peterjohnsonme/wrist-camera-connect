@@ -2,9 +2,9 @@ name: Release
 
 # Builds the Mac and Windows apps and attaches them to a draft GitHub release, for the
 # version in AppInfo.swift. Publish the draft by hand once it looks right. Start it either way:
-#   - Actions > Release > Run workflow, on main. The tag (v0.2.0 for 0.2.0) is made on that
+#   - Actions > Release > Run workflow, on main. The tag (v0.2.1 for 0.2.1) is made on that
 #     commit when the draft is published.
-#   - or push that tag yourself: git tag v0.2.0 && git push origin v0.2.0
+#   - or push that tag yourself: git tag v0.2.1 && git push origin v0.2.1
 on:
   push:
     tags: ['v*']
@@ -53,9 +53,17 @@ jobs:
   macos:
     name: Mac app
     needs: version
-    runs-on: macos-15
+    # Build with the newest SDK. A Mac app built against an older SDK runs SwiftUI in a
+    # compatibility mode on newer macOS: built on macos-15 (SDK 15.5), the photo buttons
+    # (Add to Photos, Export, Show in Finder) did nothing on macOS 27.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun --sdk macosx --show-sdk-version
       - name: Build the app (Apple silicon and Intel)
         run: scripts/build-macos-app.sh release
       - name: Zip it
