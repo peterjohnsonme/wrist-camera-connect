@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag named after the version in AppInfo.swift (v0.1.2 for 0.1.2) to build the Mac
+# Push a tag named after the version in AppInfo.swift (v0.2.0 for 0.2.0) to build the Mac
 # and Windows apps and attach them to a draft GitHub release. Publish the draft by hand
 # once it looks right.
 on:

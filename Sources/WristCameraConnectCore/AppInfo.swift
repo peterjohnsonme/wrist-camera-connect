@@ -6,8 +6,8 @@ public enum AppInfo {
     /// The folder under Pictures where downloads go.
     public static let shortName = "Wrist Camera Connect"
     /// Read by scripts/build-macos-app.sh and scripts/build-windows-app.ps1.
-    public static let version = "0.1.2"
-    public static let build = 3
+    public static let version = "0.2.0"
+    public static let build = 4
     /// The watch gives up after about two minutes.
     public static let helloWait: TimeInterval = 120
     /// Every file we hand out is a PNG at 10x (1200 x 1200): lossless, so the 16 greys and
