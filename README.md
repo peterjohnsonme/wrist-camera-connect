@@ -30,14 +30,31 @@ or solder, and no drivers to install.
 | **Cable** | USB to RS-232 (9-pin) cable with an **FTDI** chip | Tested; macOS has the driver built in, Windows installs it by itself |
 | | CH340/CH341, Prolific PL2303, Silicon Labs CP210x | Untested; on a Mac, Prolific needs its App Store driver |
 | **Computer** | Mac with macOS 14 Sonoma or later | Tested |
-| | 64-bit PC with Windows 10 or 11 | New: not yet tested with a real watch |
+| | 64-bit PC with Windows 10 or 11 | Tested |
 
 **Plug the cable straight into your computer.** On the test setup, a USB dock lost data on about 70% of
 replies, while a direct connection lost none. Also avoid null-modem cables: they swap the wires
 that power Casio's adapter.
 
 The adapter takes its power from the serial port, so there's no battery or power supply to worry
-about. The app shows what it has detected; click the adapter status in the toolbar for details.
+about. The app shows what it has detected. For details, click the adapter status in the toolbar on
+a Mac, or *Adapter Help…* on Windows.
+
+## Installing
+
+Download the latest version from the
+[Releases page](https://github.com/peterjohnsonme/wrist-camera-connect/releases/latest).
+
+- **Mac:** `WristCameraConnect-<version>-macos.zip`. Unzip it and drag *Wrist Camera Connect* into
+  Applications. The app isn't notarized by Apple yet, so the first time you open it macOS won't
+  let it run: open *System Settings → Privacy & Security*, scroll down, and click *Open Anyway*.
+- **Windows:** `WristCameraConnect-<version>-windows-x64-setup.exe` installs the app for your
+  account, with a Start menu entry and an uninstaller, and needs no administrator rights. The
+  `…-windows-x64.zip` is the same app to run from a folder: unzip it first, then run
+  *Wrist Camera Connect.exe*. The app isn't code-signed yet, so Windows SmartScreen asks first:
+  click *More info*, then *Run anyway*.
+
+Uninstalling never touches your photos.
 
 ## Using it
 
@@ -67,8 +84,8 @@ If a download is interrupted, the photos that arrived in full are still saved, a
 The watch stores each photo as 120 × 120 pixels, 4 bits each. The app uses **PNG** because it's
 lossless: the 16 greys and the hard pixel edges come through exactly. JPEG or HEIC would blur them.
 Saved files, and the ones *Add to Photos* hands to Photos on a Mac, are **1200 × 1200**, with each
-watch pixel enlarged to a sharp 10 × 10 square. Otherwise apps smooth a 120-pixel image into a blur when they show it larger. *Export…* also
-offers the original 120 × 120.
+watch pixel enlarged to a sharp 10 × 10 square. Otherwise apps smooth a 120-pixel image into a
+blur when they show it larger. *Export…* also offers the original 120 × 120.
 
 ## Troubleshooting
 
@@ -94,8 +111,8 @@ scripts/build-macos-app.sh      # builds dist/Wrist Camera Connect.app
 open "dist/Wrist Camera Connect.app"
 ```
 
-The build is signed ad hoc, which is fine for your own Mac. Sharing it with other people needs a
-Developer ID signature and notarization.
+The build is signed ad hoc, as the released app is: macOS asks once before opening it on another
+Mac (see [Installing](#installing)). A Developer ID signature and notarization would remove that.
 
 ### Windows
 
@@ -108,8 +125,8 @@ scripts\build-windows-app.ps1 -Installer    # also builds the installer (needs I
 & "dist\Wrist Camera Connect\Wrist Camera Connect.exe"
 ```
 
-The folder holds the app, the `wqv` tool, the Swift runtime and the Visual C++ runtime, so it
-runs on PCs without Swift installed. The installer, made with [Inno Setup](https://jrsoftware.org/isinfo.php)
+The folder holds the app, the `wqv` tool, the parts of the Swift runtime they use and the Visual
+C++ runtime, so it runs on PCs without Swift installed. The installer, made with [Inno Setup](https://jrsoftware.org/isinfo.php)
 from `packaging/windows/installer.iss`, installs it for the current user without an admin prompt
 (in `%LOCALAPPDATA%\Programs`), adds it to the Start menu and to *Settings → Apps* for
 uninstalling, and leaves the photos in Pictures alone. Every pull request builds both on GitHub
@@ -139,7 +156,8 @@ Tests/
 docs/PROTOCOL.md              the WQV-1 protocol, with real byte examples
 docs/examples/                a real photo record and the image it decodes to
 assets/                       the app icon: .icns for the Mac, .ico and .res for Windows
-packaging/windows/            the Inno Setup script for the Windows installer
+packaging/windows/            the Inno Setup script for the Windows installer, and the
+                              licences of the runtimes the Windows app ships with
 scripts/                      build-macos-app.sh and build-windows-app.ps1 package the apps;
                               make-icons.mjs draws the icon and writes assets/
 ```

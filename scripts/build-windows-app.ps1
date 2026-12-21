@@ -1,5 +1,5 @@
 # Builds Wrist Camera Connect for Windows into dist\, ready to copy to any 64-bit PC:
-#   dist\Wrist Camera Connect\                 the app, the wqv tool and the Swift runtime
+#   dist\Wrist Camera Connect\                 the app, the wqv tool, the runtimes and their licences
 #   dist\WristCameraConnect-<version>-windows-x64.zip
 #   dist\WristCameraConnect-<version>-windows-x64-setup.exe   with -Installer
 # Usage: scripts\build-windows-app.ps1 [-Configuration release|debug] [-Installer]
@@ -38,9 +38,13 @@ Copy-Item (Join-Path $Bin 'wqv.exe') $Out
 Get-ChildItem $Bin -Filter '*.resources' -Directory | Copy-Item -Destination $Out -Recurse
 
 # The Swift runtime (the standard library and Foundation), so Swift needn't be installed.
+# Foundation's networking and XML libraries are left out: the apps don't use them, and they
+# would bring more third-party code (curl, libxml2) to ship and give notices for.
 $SwiftCore = where.exe swiftCore.dll 2>$null | Select-Object -First 1
 if (-not $SwiftCore) { throw 'The Swift runtime (swiftCore.dll) is not on PATH.' }
-Copy-Item (Join-Path (Split-Path $SwiftCore) '*.dll') $Out
+Get-ChildItem (Split-Path $SwiftCore) -Filter '*.dll' |
+    Where-Object { $_.Name -notin @('FoundationNetworking.dll', 'FoundationXML.dll') } |
+    Copy-Item -Destination $Out
 
 # The Visual C++ runtime that Swift's DLLs use. Most PCs have it already; app-local copies
 # are how Microsoft suggests shipping it without running its own installer.
@@ -60,6 +64,9 @@ if ($Crt) { Copy-Item (Join-Path $Crt.FullName '*.dll') $Out } else { Write-Warn
 
 Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $Out 'LICENSE.txt')
 Copy-Item (Join-Path $Root 'THIRD-PARTY-NOTICES.md') (Join-Path $Out 'THIRD-PARTY-NOTICES.txt')
+# The licences of the runtimes shipped beside the app: Swift's (Apache 2.0) and ICU's (Unicode).
+New-Item -ItemType Directory -Force (Join-Path $Out 'licenses') | Out-Null
+Copy-Item (Join-Path $Root 'packaging\windows\licenses\*.txt') (Join-Path $Out 'licenses')
 
 $Zip = Join-Path $Root "dist\WristCameraConnect-$Version-windows-x64.zip"
 if (Test-Path $Zip) { Remove-Item -Force $Zip }

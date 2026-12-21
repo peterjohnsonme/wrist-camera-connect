@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 1.1 |
-| **Date** | 2026-12-19 |
+| **Version** | 1.2 |
+| **Date** | 2026-12-21 |
 | **Status** | Informational. Community documentation, not endorsed by or affiliated with Casio. |
 | **Applies to** | Casio WQV-1 wrist camera (2000), downloading photos to a computer |
 
@@ -467,7 +467,10 @@ grey = 255 − 17 × value
 
 ### 9.2 Adapters
 
-Only the combination in [Section 1.4](#14-provenance-of-statements) has been verified. Other serial
+Only the combination in [Section 1.4](#14-provenance-of-statements) has been verified in detail.
+The reference implementation ([Appendix C](#appendix-c-reference-implementation)) has since also
+downloaded from the same watch on Windows, where the serial settings in
+[Section 2](#2-physical-layer) apply unchanged. Other serial
 infrared adapters that pass SIR at 115200 bit/s are expected to work. USB IrDA dongles that do not
 appear as a serial port, such as the Casio PAD-5, require a different driver and are not covered.
 
@@ -609,5 +612,6 @@ or the `wqv` command-line tool saves a `session.log` in the format of Appendix A
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.2 | 2026-12-21 | Noted that the reference implementation also works on Windows. |
 | 1.1 | 2026-12-19 | Added the quick reference; removed the requirements-language section. |
 | 1.0 | 2026-12-19 | First version, based on [[GROEBER](#ref-groeber)] and [[OWL](#ref-owl)] and checked against a real WQV-1. |

@@ -49,6 +49,16 @@ jobs:
           & "dist/Wrist Camera Connect/wqv.exe" ports
           & "dist/Wrist Camera Connect/wqv.exe" decode docs/examples/atv-record.bin --out decoded
           if (-not (Test-Path "decoded/001 20261219-0000 untitled.png")) { throw "decode produced no PNG" }
+      - name: Check the package's runtime files and licences
+        shell: pwsh
+        run: |
+          $app = "dist/Wrist Camera Connect"
+          foreach ($f in "FoundationNetworking.dll", "FoundationXML.dll") {
+            if (Test-Path "$app/$f") { throw "$f is unused and should not ship" }
+          }
+          foreach ($f in "LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "licenses/Swift-LICENSE.txt", "licenses/ICU-LICENSE.txt") {
+            if (-not (Test-Path "$app/$f")) { throw "$f is missing from the package" }
+          }
       - name: Install silently
         shell: pwsh
         run: |
