@@ -9,6 +9,8 @@ software for it ran on Windows 98. Wrist Camera Connect is a native app for macO
 downloads every photo from the watch through Casio's own infrared adapter. There's nothing to build
 or solder, and no drivers to install.
 
+![Wrist Camera Connect on a Mac, showing a downloaded photo in its library](docs/images/macos-app.png)
+
 - **One click to download.** The app finds your adapter, guides you through setting up the watch, and
   shows each photo as it arrives.
 - **Your photos, kept safe.** Every download goes in a new folder with the raw data, and nothing is ever
@@ -155,11 +157,14 @@ Tests/
   WQVTestSupport/             a simulated watch, shared by the tests
 docs/PROTOCOL.md              the WQV-1 protocol, with real byte examples
 docs/examples/                a real photo record and the image it decodes to
+docs/images/                  the screenshot above
 assets/                       the app icon: .icns for the Mac, .ico and .res for Windows
 packaging/windows/            the Inno Setup script for the Windows installer, and the
                               licences of the runtimes the Windows app ships with
 scripts/                      build-macos-app.sh and build-windows-app.ps1 package the apps;
-                              make-icons.mjs draws the icon and writes assets/
+                              make-icons.mjs draws the icon and writes assets/;
+                              screenshot-macos-app.sh and screenshot-windows-app.ps1
+                              launch the apps in CI and capture their windows
 ```
 
 Everything except the user interface is shared. The Windows app uses only Swift and Windows' own
