@@ -79,7 +79,7 @@ struct AppCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("Show Photos Folder in Finder") {
                 try? FileManager.default.createDirectory(at: model.library.root, withIntermediateDirectories: true)
-                NSWorkspace.shared.open(model.library.root)
+                Finder.open(model.library.root)
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
             Divider()
